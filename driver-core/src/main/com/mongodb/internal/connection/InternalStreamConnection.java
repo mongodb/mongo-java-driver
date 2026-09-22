@@ -1053,9 +1053,6 @@ public class InternalStreamConnection implements InternalConnection {
     }
 
     private ResponseBuffers receiveResponseBuffers(final OperationContext operationContext) {
-        // The uncompressed buffer is allocated by us (not handed to ResponseBuffers until the last
-        // statement of the compressed branch), so it must be released if anything fails beforehand.
-        ByteBuf uncompressedBuffer = null;
         try {
             ByteBuf messageHeaderBuffer = stream.read(MESSAGE_HEADER_LENGTH, operationContext);
             MessageHeader messageHeader;
@@ -1073,11 +1070,18 @@ public class InternalStreamConnection implements InternalConnection {
 
                     Compressor compressor = getCompressor(compressedHeader);
 
-                    uncompressedBuffer = getBuffer(compressedHeader.getUncompressedSize());
-                    compressor.uncompress(messageBuffer, uncompressedBuffer);
+                    // The uncompressed buffer is allocated by us (not handed to ResponseBuffers until the last
+                    // statement of this branch), so it must be released if anything fails beforehand.
+                    ByteBuf uncompressedBuffer = getBuffer(compressedHeader.getUncompressedSize());
+                    try {
+                        compressor.uncompress(messageBuffer, uncompressedBuffer);
 
-                    uncompressedBuffer.flip();
-                    return new ResponseBuffers(new ReplyHeader(uncompressedBuffer, compressedHeader), uncompressedBuffer);
+                        uncompressedBuffer.flip();
+                        return new ResponseBuffers(new ReplyHeader(uncompressedBuffer, compressedHeader), uncompressedBuffer);
+                    } catch (Throwable t) {
+                        uncompressedBuffer.release();
+                        throw t;
+                    }
                 } else {
                     ResponseBuffers responseBuffers = new ResponseBuffers(new ReplyHeader(messageBuffer, messageHeader), messageBuffer);
                     releaseMessageBuffer = false;
@@ -1089,9 +1093,6 @@ public class InternalStreamConnection implements InternalConnection {
                 }
             }
         } catch (Throwable t) {
-            if (uncompressedBuffer != null) {
-                uncompressedBuffer.release();
-            }
             close();
             rethrowIfError(t);
             throw translateReadException(t, operationContext);
