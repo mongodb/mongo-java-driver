@@ -17,7 +17,6 @@
 package com.mongodb.reactivestreams.client.internal;
 
 import com.mongodb.ExplainVerbosity;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.client.model.Collation;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonValue;
@@ -43,10 +42,6 @@ public interface InternalCommonBatchCursorPublisher<TResult> extends Publisher<T
     }
 
     default Publisher<TResult> batchSize(int batchSize) {
-        throw fail();
-    }
-
-    default Publisher<TResult> timeoutMode(TimeoutMode timeoutMode) {
         throw fail();
     }
 

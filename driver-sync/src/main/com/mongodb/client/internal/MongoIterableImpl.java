@@ -22,7 +22,6 @@ import com.mongodb.ReadPreference;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.MongoIterable;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.operation.BatchCursor;
 import com.mongodb.internal.operation.ReadOperationCursor;
@@ -33,7 +32,6 @@ import java.util.Collection;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.assertions.Assertions.notNull;
 
 /**
@@ -49,8 +47,6 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
     private final TimeoutSettings timeoutSettings;
     @Nullable
     private Integer batchSize;
-    @Nullable
-    private TimeoutMode timeoutMode;
     private final Document overridingCommandOptions;
 
     public MongoIterableImpl(@Nullable final ClientSession clientSession, final OperationExecutor executor, final ReadConcern readConcern,
@@ -101,19 +97,6 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
     @Override
     public MongoIterable<TResult> batchSize(final int batchSize) {
         this.batchSize = batchSize;
-        return this;
-    }
-
-    @Nullable
-    public TimeoutMode getTimeoutMode() {
-        return timeoutMode;
-    }
-
-    public MongoIterable<TResult> timeoutMode(final TimeoutMode timeoutMode) {
-        if (timeoutSettings.getTimeoutMS() == null) {
-            throw new IllegalArgumentException("TimeoutMode requires timeoutMS to be set.");
-        }
-        this.timeoutMode = timeoutMode;
         return this;
     }
 
@@ -187,12 +170,6 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
 
     protected long validateMaxAwaitTime(final long maxAwaitTime, final TimeUnit timeUnit) {
         notNull("timeUnit", timeUnit);
-        Long timeoutMS = timeoutSettings.getTimeoutMS();
-        long maxAwaitTimeMS = TimeUnit.MILLISECONDS.convert(maxAwaitTime, timeUnit);
-
-        isTrueArgument("maxAwaitTimeMS must be less than timeoutMS", timeoutMS == null || timeoutMS == 0
-                || timeoutMS > maxAwaitTimeMS);
-
-        return maxAwaitTimeMS;
+        return TimeUnit.MILLISECONDS.convert(maxAwaitTime, timeUnit);
     }
 }
