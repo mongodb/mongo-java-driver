@@ -75,7 +75,7 @@ dependencies {
 
 tasks.processTestResources {
     from("${rootProject.projectDir}/testing/resources")
-    // TODO JAVA-6283: remove this and the resources-ghsa-556f-q76p-2vxq
+    // TODO-JAVA-6283: remove this and the resources-ghsa-556f-q76p-2vxq
     // directory once the specifications submodule includes the GridFS $eq
     // tests. These files are vendored from the specifications security fork.
     // Some of them replace files the submodule already provides, so this spec

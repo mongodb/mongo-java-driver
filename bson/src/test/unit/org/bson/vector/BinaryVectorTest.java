@@ -68,7 +68,7 @@ class BinaryVectorTest {
             "FLOAT32 with padding",
             // It is impossible to provide padding for INT8 in the API.
             "INT8 with padding",
-            // TODO JAVA-5848 in 6.0.0 "Padding specified with no vector data PACKED_BIT" will throw an error (currently logs a warning).
+            // TODO-JAVA-5848 in 6.0.0 "Padding specified with no vector data PACKED_BIT" will throw an error (currently logs a warning).
             "Padding specified with no vector data PACKED_BIT"
 );
 

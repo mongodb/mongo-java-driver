@@ -45,7 +45,7 @@ public class RawBsonDocumentCodec implements Codec<RawBsonDocument> {
             // abstract would be a breaking change, and adding it as a default method would force
             // BsonWriter to depend on BsonBinaryReader/ByteBufferBsonInput, violating the
             // interface's abstraction.
-            // TODO JAVA-6211 move pipe(byte[], int, int) to BsonWriter to remove this instanceof.
+            // TODO-JAVA-6211 move pipe(byte[], int, int) to BsonWriter to remove this instanceof.
             ((BsonBinaryWriter) writer).pipe(value.getBackingArray(), value.getByteOffset(), value.getByteLength());
         } else {
             try (BsonBinaryReader reader = new BsonBinaryReader(new ByteBufferBsonInput(value.getByteBuffer()))) {
