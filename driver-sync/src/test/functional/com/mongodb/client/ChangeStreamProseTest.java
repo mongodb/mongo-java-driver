@@ -29,7 +29,10 @@ import com.mongodb.client.model.ChangeStreamPreAndPostImagesOptions;
 import com.mongodb.client.model.CreateCollectionOptions;
 import com.mongodb.client.model.changestream.ChangeStreamDocument;
 import com.mongodb.client.model.changestream.FullDocumentBeforeChange;
+import com.mongodb.client.model.changestream.OperationType;
 import com.mongodb.client.model.changestream.SplitEvent;
+import com.mongodb.event.CommandStartedEvent;
+import com.mongodb.internal.connection.TestCommandListener;
 import com.mongodb.internal.operation.AggregateResponseBatchCursor;
 import com.mongodb.internal.operation.ChangeStreamOperationProseTestSpecification;
 import org.bson.BsonArray;
@@ -41,10 +44,14 @@ import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static com.mongodb.ClusterFixture.isDiscoverableReplicaSet;
 import static com.mongodb.ClusterFixture.serverVersionAtLeast;
@@ -55,7 +62,9 @@ import static com.mongodb.client.Fixture.getPrimary;
 import static com.mongodb.client.model.Updates.set;
 import static java.lang.Math.toIntExact;
 import static java.lang.String.format;
+import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
+import static java.util.stream.Collectors.toList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -459,6 +468,42 @@ public class ChangeStreamProseTest {
                 assertEquals(2, actualCountOfServerSelections,
                         format("Expected 2 server selections (initial aggregate command  + resume attempt aggregate command), but there were %s",
                                 actualCountOfServerSelections));
+            }
+        }
+    }
+
+    /**
+     * Not a prose spec test.
+     * <p>
+     * {@link ChangeStreamIterable#withDocumentClass(Class)} returns a new {@link MongoIterable},
+     * which must handle batch size correctly.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void batchSizeWorksForWithDocumentClass(final boolean batchSizeBeforeWithDocumentClass) {
+        TestCommandListener commandListener = new TestCommandListener(singletonList("commandStartedEvent"), emptyList());
+        try (MongoClient client = createClient(getMongoClientSettingsBuilder().addCommandListener(commandListener).build())) {
+            MongoCollection<Document> collection = client
+                    .getDatabase(NAMESPACE.getDatabaseName())
+                    .getCollection(NAMESPACE.getCollectionName());
+            int batchSize = 3;
+            int batchCount = 2;
+            int ignoredBatchSize = batchSize * 2;
+            ChangeStreamIterable<Document> iterable = collection.watch();
+            iterable.batchSize(ignoredBatchSize);
+            MongoIterable<Document> configuredIterable = batchSizeBeforeWithDocumentClass
+                    ? iterable.batchSize(batchSize).withDocumentClass(Document.class)
+                    : iterable.withDocumentClass(Document.class).batchSize(batchSize);
+            iterable.batchSize(ignoredBatchSize);
+            try (MongoCursor<Document> cursor = configuredIterable.cursor()) {
+                List<Document> insertedDocuments = Stream.generate(Document::new).limit(batchSize * batchCount).collect(toList());
+                collection.insertMany(insertedDocuments);
+                for (int i = 0; i < insertedDocuments.size(); i++) {
+                    assertEquals(OperationType.INSERT.getValue(), cursor.next().get("operationType"));
+                }
+                commandListener.getCommandStartedEvents("getMore").stream()
+                        .map(CommandStartedEvent::getCommand)
+                        .forEach(command -> assertEquals(batchSize, command.getInt32("batchSize").intValue()));
             }
         }
     }
