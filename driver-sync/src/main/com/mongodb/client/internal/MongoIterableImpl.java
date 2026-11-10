@@ -27,6 +27,7 @@ import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.operation.BatchCursor;
 import com.mongodb.internal.operation.ReadOperationCursor;
 import com.mongodb.lang.Nullable;
+import org.bson.Document;
 
 import java.util.Collection;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +51,7 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
     private Integer batchSize;
     @Nullable
     private TimeoutMode timeoutMode;
+    private final Document overridingCommandOptions;
 
     public MongoIterableImpl(@Nullable final ClientSession clientSession, final OperationExecutor executor, final ReadConcern readConcern,
                              final ReadPreference readPreference, final boolean retryReads, final TimeoutSettings timeoutSettings) {
@@ -59,6 +61,7 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
         this.readPreference = notNull("readPreference", readPreference);
         this.retryReads = retryReads;
         this.timeoutSettings = timeoutSettings;
+        overridingCommandOptions = new Document();
     }
 
     public abstract ReadOperationCursor<TResult> asReadOperation();
@@ -112,6 +115,28 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
         }
         this.timeoutMode = timeoutMode;
         return this;
+    }
+
+    /**
+     * @see InternalCommonIterable#commandOption(String, Object)
+     * @see #getOverridingCommandOptions()
+     */
+    MongoIterable<TResult> overridingCommandOption(final String name, final Object value) {
+        overridingCommandOptions.put(name, value);
+        return this;
+    }
+
+    /**
+     * @see #overridingCommandOption(String, Object)
+     */
+    Document getOverridingCommandOptions() {
+        // If a change stream is resumed, the `aggregate` command executed when resuming must be the same
+        // as the one used to create the original cursor.
+        // An application may mutate `overridingCommandOptions` after creating the original cursor.
+        // Such a mutation must not conflict with `overridingCommandOptions` being read when resuming.
+        // That is why we must return a shallow copy of `overridingCommandOptions` here,
+        // even if there are effectively other copies made down the execution.
+        return new Document(overridingCommandOptions);
     }
 
     @Override
