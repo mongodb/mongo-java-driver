@@ -263,6 +263,11 @@ case class AggregateObservable[TResult](private val wrapped: AggregatePublisher[
   )(implicit e: ExplainResult DefaultsTo Document, ct: ClassTag[ExplainResult]): SingleObservable[ExplainResult] =
     wrapped.explain[ExplainResult](ct, verbosity)
 
+  def commandOption(name: String, value: Any): AggregateObservable[TResult] = {
+    wrapped.commandOption(name, value)
+    this
+  }
+
   /**
    * Requests [[AggregateObservable]] to start streaming data according to the specified aggregation pipeline.
    *

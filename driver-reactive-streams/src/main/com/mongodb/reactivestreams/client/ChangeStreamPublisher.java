@@ -178,4 +178,6 @@ public interface ChangeStreamPublisher<TResult> extends Publisher<ChangeStreamDo
      * @mongodb.server.release 6.0
      */
     ChangeStreamPublisher<TResult> showExpandedEvents(boolean showExpandedEvents);
+
+    ChangeStreamPublisher<TResult> commandOption(String name, Object value);
 }

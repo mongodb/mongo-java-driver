@@ -178,4 +178,6 @@ public interface ChangeStreamIterable<TResult> extends MongoIterable<ChangeStrea
      * @mongodb.server.release 6.0
      */
     ChangeStreamIterable<TResult> showExpandedEvents(boolean showExpandedEvents);
+
+    ChangeStreamIterable<TResult> commandOption(String name, Object value);
 }

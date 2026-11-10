@@ -279,4 +279,6 @@ public interface AggregateIterable<TResult> extends MongoIterable<TResult> {
      * @mongodb.server.release 3.6
      */
     <E> E explain(Class<E> explainResultClass, ExplainVerbosity verbosity);
+
+    AggregateIterable<TResult> commandOption(String name, Object value);
 }

@@ -216,6 +216,8 @@ public class AggregateFlow<T : Any>(private val wrapped: AggregatePublisher<T>) 
     public suspend inline fun <reified R : Any> explain(verbosity: ExplainVerbosity? = null): R =
         explain(R::class.java, verbosity)
 
+    public fun commandOption(name: String, value: Any): AggregateFlow<T> = apply { wrapped.commandOption(name, value) }
+
     /**
      * Requests [AggregateFlow] to start streaming data according to the specified aggregation pipeline.
      * - If the aggregation pipeline ends with an `$out` or `$merge` stage, then finds all documents in the affected
