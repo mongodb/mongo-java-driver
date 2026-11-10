@@ -31,6 +31,7 @@ import org.bson.BsonDocument;
 import org.bson.BsonString;
 import org.bson.BsonTimestamp;
 import org.bson.BsonValue;
+import org.bson.Document;
 import org.bson.codecs.Codec;
 import org.bson.conversions.Bson;
 import org.reactivestreams.Publisher;
@@ -39,7 +40,10 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
+import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.assertions.Assertions.notNull;
+import static com.mongodb.internal.operation.ChangeStreamOperation.FORBIDDEN_COMMAND_OPTION_NAME;
+import static java.lang.String.format;
 
 
 final class ChangeStreamPublisherImpl<T> extends BatchCursorPublisher<ChangeStreamDocument<T>>
@@ -140,11 +144,13 @@ final class ChangeStreamPublisherImpl<T> extends BatchCursorPublisher<ChangeStre
                 if (batchSize != null) {
                     this.batchSize(batchSize);
                 }
+                ChangeStreamPublisherImpl.this.getOverridingCommandOptions().forEach(this::overridingCommandOption);
             }
 
             @Override
             ReadOperationCursor<TDocument> asReadOperation(final int initialBatchSize) {
-                return createChangeStreamOperation(getMongoOperationPublisher().getCodecRegistry().get(clazz), initialBatchSize);
+                return createChangeStreamOperation(
+                        getMongoOperationPublisher().getCodecRegistry().get(clazz), initialBatchSize, getOverridingCommandOptions());
             }
 
             @Override
@@ -173,8 +179,16 @@ final class ChangeStreamPublisherImpl<T> extends BatchCursorPublisher<ChangeStre
     }
 
     @Override
+    public ChangeStreamPublisher<T> commandOption(final String name, final Object value) {
+        notNull("name", name);
+        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTION_NAME.test(name));
+        overridingCommandOption(name, notNull("value", value));
+        return this;
+    }
+
+    @Override
     ReadOperationCursor<ChangeStreamDocument<T>> asReadOperation(final int initialBatchSize) {
-        return createChangeStreamOperation(codec, initialBatchSize);
+        return createChangeStreamOperation(codec, initialBatchSize, getOverridingCommandOptions());
     }
 
 
@@ -183,8 +197,15 @@ final class ChangeStreamPublisherImpl<T> extends BatchCursorPublisher<ChangeStre
         return (operations -> operations.createTimeoutSettings(0, maxAwaitTimeMS));
     }
 
-    private <S> ReadOperationCursor<S> createChangeStreamOperation(final Codec<S> codec, final int initialBatchSize) {
+    /**
+     * @param overridingCommandOptions This parameter exists to allow both {@code this} {@link ChangeStreamPublisherImpl},
+     * and the {@link BatchCursorPublisher} created and returned by {@link #withDocumentClass(Class)}
+     * to pass their own {@link #getOverridingCommandOptions()}.
+     */
+    private <S> ReadOperationCursor<S> createChangeStreamOperation(
+            final Codec<S> codec, final int initialBatchSize, final Document overridingCommandOptions) {
         return getOperations().changeStream(fullDocument, fullDocumentBeforeChange, pipeline, codec, changeStreamLevel, initialBatchSize,
-                collation, comment, resumeToken, startAtOperationTime, startAfter, showExpandedEvents);
+                collation, comment, resumeToken, startAtOperationTime, startAfter, showExpandedEvents,
+                overridingCommandOptions);
     }
 }
