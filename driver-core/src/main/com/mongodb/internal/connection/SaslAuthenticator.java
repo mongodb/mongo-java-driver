@@ -28,11 +28,9 @@ import com.mongodb.SubjectProvider;
 import com.mongodb.connection.ClusterConnectionMode;
 import com.mongodb.connection.ConnectionDescription;
 import com.mongodb.internal.TimeoutContext;
-import com.mongodb.internal.annotations.AsyncLeaf;
 import com.mongodb.internal.annotations.DeadAsync;
 import com.mongodb.internal.annotations.GeneratedAsync;
 import com.mongodb.internal.annotations.HasAsync;
-import com.mongodb.internal.annotations.SyncLeaf;
 import com.mongodb.internal.async.HoistedLocal;
 import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.lang.NonNull;
@@ -69,7 +67,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         super(credential, clusterConnectionMode, serverApi);
     }
 
-    @SyncLeaf(asyncMethod = "authenticateAsync")
     public void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
                              final OperationContext originalOperationContext) {
         authenticateUnderSubject(connection, originalOperationContext);
@@ -235,7 +232,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     }
 
     @Override
-    @AsyncLeaf(syncMethod = "authenticate")
     void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
         authenticateUnderSubjectAsync(connection, operationContext, callback);
