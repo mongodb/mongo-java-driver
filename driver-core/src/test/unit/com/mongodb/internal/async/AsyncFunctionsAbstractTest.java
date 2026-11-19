@@ -492,7 +492,10 @@ abstract class AsyncFunctionsAbstractTest extends AsyncFunctionsLoopTest {
                         async(3, c);
                     }).finish(callback);
                 });
+    }
 
+    @Test
+    void testTryCatchMultipleCatchBlocks() {
         // multiple catch blocks: Java catch clauses are exclusive, so the handlers
         // share one onErrorIf whose branches mirror the clauses in order. Chained
         // onErrorIf steps would not be exclusive: the IllegalStateException the
