@@ -91,19 +91,19 @@ abstract class AsyncFunctionsVariableFlowTest extends AsyncFunctionsTestBase {
                     plain(v + 100);
                 },
                 (callback) -> {
-                    final Integer[] v = new Integer[1];
+                    HoistedLocal<Integer> v = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
-                        v[0] = plainTest(9) ? null : plainReturns(5);
+                        v.set(plainTest(9) ? null : plainReturns(5));
                         c.complete(c);
-                    }).thenRunIf(() -> v[0] == null,
+                    }).thenRunIf(() -> v.getNullable() == null,
                         beginAsync().<Integer>thenSupply(c -> {
                             asyncReturns(1, c);
                         }).thenConsume((v2, c) -> {
-                            v[0] = v2;
+                            v.set(v2);
                             plain(2);
                             c.complete(c);
                     })).thenRunAndFinish(() -> {
-                            plain(v[0] + 100);
+                            plain(v.get() + 100);
                         }, callback);
                 });
     }
@@ -111,7 +111,7 @@ abstract class AsyncFunctionsVariableFlowTest extends AsyncFunctionsTestBase {
     @Test
     void testVariableFromAsyncCall() {
         // Variable declared and assigned from async call result, then used
-        // Should flow through SUPPLY→APPLY, not cross-block array
+        // Should flow through SUPPLY→APPLY, not a cross-block HoistedLocal
         // 1(syncReturns-10 exception) + 1(plain exception) + 1(success) = 3
         assertBehavesSameVariations(3,
                 () -> {
@@ -173,8 +173,8 @@ abstract class AsyncFunctionsVariableFlowTest extends AsyncFunctionsTestBase {
 
     @Test
     void testConditionReadingCrossBlockVariable() {
-        // A cross-block (array-wrapped) variable read in a thenRunIf condition
-        // must be dereferenced there too: b -> b[0]
+        // A cross-block (HoistedLocal-wrapped) variable read in a thenRunIf condition
+        // must be dereferenced there too: b -> b.get()
         // 1(plainTest exception)
         // + 4(true: sync-1 exception + sync-2 exception + 2(sync-3 exception/success))
         // + 3(false: sync-1 exception + 2(sync-3 exception/success)) = 8
@@ -188,11 +188,11 @@ abstract class AsyncFunctionsVariableFlowTest extends AsyncFunctionsTestBase {
                     sync(3);
                 },
                 (callback) -> {
-                    final boolean[] b = new boolean[1];
+                    HoistedLocal<Boolean> b = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
-                        b[0] = plainTest(1);
+                        b.set(plainTest(1));
                         async(1, c);
-                    }).thenRunIf(() -> b[0], c -> {
+                    }).thenRunIf(() -> b.get(), c -> {
                         async(2, c);
                     }).thenRun(c -> {
                         async(3, c);
@@ -238,13 +238,13 @@ abstract class AsyncFunctionsVariableFlowTest extends AsyncFunctionsTestBase {
                     sync(i);
                 },
                 (callback) -> {
-                    final int[] i = new int[1];
+                    HoistedLocal<Integer> i = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
-                        i[0] = plainReturns(1);
-                        async(i[0], c);
+                        i.set(plainReturns(1));
+                        async(i.get(), c);
                     }).thenRun(c -> {
-                        i[0] = i[0] + 10;
-                        async(i[0], c);
+                        i.set(i.get() + 10);
+                        async(i.get(), c);
                     }).finish(callback);
                 });
     }
@@ -293,22 +293,22 @@ abstract class AsyncFunctionsVariableFlowTest extends AsyncFunctionsTestBase {
                     plain(v + 100);
                 },
                 (callback) -> {
-                    final Integer[] v = new Integer[1];
+                    HoistedLocal<Integer> v = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
-                        v[0] = plainTest(9) ? null : plainReturns(5);
+                        v.set(plainTest(9) ? null : plainReturns(5));
                         c.complete(c);
-                    }).thenRunIf(() -> v[0] == null,
+                    }).thenRunIf(() -> v.getNullable() == null,
                         beginAsync().<Integer>thenSupply(c -> {
                             asyncReturns(1, c);
                         }).thenConsume((v2, c) -> {
-                            v[0] = v2;
+                            v.set(v2);
                             plain(2);
                             c.complete(c);
                         })
                     ).<Integer>thenSupply(c -> {
-                        asyncReturns(v[0] + 10, c);
+                        asyncReturns(v.get() + 10, c);
                     }).thenConsume((v2, c) -> {
-                        v[0] = v2;
+                        v.set(v2);
                         plain(v2 + 100);
                         c.complete(c);
                     }).finish(callback);
