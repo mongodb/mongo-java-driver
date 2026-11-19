@@ -169,8 +169,8 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
     @Test
     void testTryWithResourcesWithCrossBlockVariable() {
         // a variable declared before the try-with-resources, assigned inside it,
-        // and read after it: bare declaration is replaced by the array wrap
-        // (no shadow decl), and reads after the try use var[0], including in
+        // and read after it: bare declaration is replaced by the HoistedLocal
+        // (no shadow decl), and reads after the try use var.get(), including in
         // if-conditions
         // 1(sync-1 exception) + 1(plainReturns-2 exception) + 1(plain-3 exception) + 2(sync-4 exception/success) = 5
         assertBehavesSameVariations(5,
@@ -186,19 +186,19 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                     sync(4);
                 },
                 (callback) -> {
-                    final int[] x = new int[1];
+                    HoistedLocal<Integer> x = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
                         Resource r = new Resource(3);
                         beginAsync().thenRun(c2 -> {
                             async(1, c2);
                         }).thenRun(c2 -> {
-                            x[0] = plainReturns(2);
+                            x.set(plainReturns(2));
                             c2.complete(c2);
                         }).thenAlwaysRunAndFinish(() -> {
                             r.close();
                         }, c);
                     }).thenRun(c -> {
-                        if (x[0] != 0) {
+                        if (x.get() != 0) {
                             plain(3);
                         }
                         async(4, c);
@@ -209,7 +209,7 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
     @Test
     void testTryCatchResultReadAfterTry() {
         // The try's produced value is only read AFTER the try: the nested chain
-        // must write it back into the array-wrapped variable via thenConsume
+        // must write it back into the HoistedLocal-wrapped variable via thenConsume
         // (dropping it into a Void finish would silently yield null)
         // 1(sync-1 exception) + 1(syncReturns-2 exception, wrapped) + 2(trailing sync exception/success) = 4
         assertBehavesSameVariations(4,
@@ -224,20 +224,20 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                     sync(x + 10);
                 },
                 (callback) -> {
-                    final int[] x = new int[1];
+                    HoistedLocal<Integer> x = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
                         async(1, c);
                     }).thenRun(c -> {
                         beginAsync().<Integer>thenSupply(c2 -> {
                             asyncReturns(2, c2);
                         }).thenConsume((x2, c2) -> {
-                            x[0] = x2;
+                            x.set(x2);
                             c2.complete(c2);
                         }).onErrorIf(t -> true, (t, c2) -> {
                             throw new IllegalStateException("wrapped");
                         }).finish(c);
                     }).thenRun(c -> {
-                        async(x[0] + 10, c);
+                        async(x.get() + 10, c);
                     }).finish(callback);
                 });
     }
@@ -333,7 +333,7 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
     @Test
     void testTryWholeBodyValueFlowWithCrossBlockLocal() {
         // Whole-body try: value flows SUPPLY -> APPLY -> APPLY, an intermediate local
-        // crosses blocks (array-wrapped), catch translates everything
+        // crosses blocks (HoistedLocal-wrapped), catch translates everything
         // the catch wraps and rethrows without branching, so each of the 4 invocations ends the flow when it throws
         // 4(one exception each) + 1(all succeed) = 5
         assertBehavesSameVariations(5,
@@ -348,14 +348,14 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                     }
                 },
                 (callback) -> {
-                    final int[] size = new int[1];
+                    HoistedLocal<Integer> size = HoistedLocal.unassigned();
                     beginAsync().<Integer>thenSupply(c -> {
                         asyncReturns(1, c);
                     }).<Integer>thenApply((len, c) -> {
-                        size[0] = plainReturns(assertNotNull(len));
-                        asyncReturns(size[0], c);
+                        size.set(plainReturns(assertNotNull(len)));
+                        asyncReturns(size.get(), c);
                     }).<Integer>thenApply((data, c) -> {
-                        c.complete(plainReturns(assertNotNull(data) + size[0]));
+                        c.complete(plainReturns(assertNotNull(data) + size.get()));
                     }).onErrorIf(t -> true, (t, c) -> {
                         throw new RuntimeException("translated", t);
                     }).finish(callback);
@@ -420,7 +420,7 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
     void testSupplyTryCatchRethrowAfterPlainStatements() {
         // plain statements before a value-producing try-catch-rethrow merge into
         // the wrapping thenSupply lambda (locals stay lexically capturable — no
-        // array wrap); pre-try errors bypass the onErrorIf via the outer lambda
+        // HoistedLocal); pre-try errors bypass the onErrorIf via the outer lambda
         // 1(plainReturns-1 exception) + 1(plain-x exception), both before the try
         // + 1(syncReturns-x success) + 2(syncReturns-x exception: plain-x exception/success, rethrown either way) = 5
         assertBehavesSameVariations(5,

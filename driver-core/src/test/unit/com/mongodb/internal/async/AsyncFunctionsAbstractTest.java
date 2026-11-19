@@ -666,21 +666,21 @@ abstract class AsyncFunctionsAbstractTest extends AsyncFunctionsLoopTest {
                     sync(i + 1000);
                 },
                 (callback) -> {
-                    final int[] i = new int[1];
+                    HoistedLocal<Integer> i = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
-                        i[0] = plainTest(0) ? 1 : 2;
+                        i.set(plainTest(0) ? 1 : 2);
                         c.complete(c);
                     }).thenRun(c -> {
                         beginAsync().<Integer>thenSupply(c2 -> {
-                            asyncReturns(i[0] + 10, c2);
+                            asyncReturns(i.get() + 10, c2);
                         }).thenConsume((i2, c2) -> {
-                            i[0] = i2;
+                            i.set(i2);
                             async(i2 + 100, c2);
                         }).onErrorIf(t -> true, (t, c2) -> {
                             async(3, c2);
                         }).finish(c);
                     }).thenRun(c -> {
-                        async(i[0] + 1000, c);
+                        async(i.get() + 1000, c);
                     }).finish(callback);
                 });
     }
@@ -1126,13 +1126,13 @@ abstract class AsyncFunctionsAbstractTest extends AsyncFunctionsLoopTest {
                     // Certain variables may need to be shared; these can be
                     // declared (but not initialized) outside the async chain.
                     // Any container works (atomic allowed but not needed)
-                    final int[] something = new int[1];
+                    HoistedLocal<Integer> something = HoistedLocal.unassigned();
                     beginAsync().thenRun(c -> {
-                        something[0] = 90;
-                        async(something[0], c);
+                        something.set(90);
+                        async(something.get(), c);
                     }).thenRun(c -> {
-                        something[0] = something[0] + 10;
-                        async(something[0], c);
+                        something.set(something.get() + 10);
+                        async(something.get(), c);
                     }).finish(callback);
                 });
     }
