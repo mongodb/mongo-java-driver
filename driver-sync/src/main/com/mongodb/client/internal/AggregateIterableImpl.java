@@ -42,7 +42,10 @@ import org.bson.conversions.Bson;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.assertions.Assertions.notNull;
+import static com.mongodb.internal.operation.AggregateOperation.FORBIDDEN_COMMAND_OPTIONS;
+import static java.lang.String.format;
 
 class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResult>
         implements InternalCommonIterable<TResult>, AggregateIterable<TResult> {
@@ -103,7 +106,8 @@ class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResul
 
         getExecutor().execute(
                 operations.aggregateToCollection(pipeline, getTimeoutMode(), allowDiskUse,
-                        bypassDocumentValidation, collation, hint, hintString, comment, variables, aggregationLevel),
+                        bypassDocumentValidation, collation, hint, hintString, comment, variables, aggregationLevel,
+                        getOverridingCommandOptions()),
                 getReadPreference(), getReadConcern(), getClientSession());
     }
 
@@ -202,7 +206,9 @@ class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResul
 
     @Override
     public AggregateIterable<TResult> commandOption(final String name, final Object value) {
-        setOverridingCommandOption(notNull("name", name), notNull("value", value));
+        notNull("name", name);
+        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTIONS.contains(name));
+        overridingCommandOption(name, notNull("value", value));
         return this;
     }
 
@@ -220,7 +226,8 @@ class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResul
             validateTimeoutMode();
             getExecutor().execute(
                     operations.aggregateToCollection(pipeline, getTimeoutMode(), allowDiskUse,
-                            bypassDocumentValidation, collation, hint, hintString, comment, variables, aggregationLevel),
+                            bypassDocumentValidation, collation, hint, hintString, comment, variables, aggregationLevel,
+                            getOverridingCommandOptions()),
                     getReadPreference(), getReadConcern(), getClientSession());
 
             FindOptions findOptions = new FindOptions().collation(collation);
@@ -240,7 +247,8 @@ class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResul
 
     private ReadOperationExplainable<TResult> asAggregateOperation() {
         return operations.aggregate(pipeline, resultClass, getTimeoutMode(), getBatchSize(), collation, hint, hintString, comment,
-                variables, allowDiskUse, aggregationLevel);
+                variables, allowDiskUse, aggregationLevel,
+                getOverridingCommandOptions());
     }
 
     @Nullable

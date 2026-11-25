@@ -27,6 +27,8 @@ import kotlinx.coroutines.reactive.asFlow
 import org.bson.BsonDocument
 import org.bson.BsonTimestamp
 import org.bson.BsonValue
+import org.bson.Document
+import org.bson.codecs.configuration.CodecRegistry
 
 /**
  * Flow implementation for change streams.
@@ -174,6 +176,19 @@ public class ChangeStreamFlow<T : Any>(private val wrapped: ChangeStreamPublishe
         wrapped.showExpandedEvents(showExpandedEvents)
     }
 
+    /**
+     * Sets an optional field of the `aggregate` command in situations when there is no method that better satisfies
+     * your needs. The behavior of this method is undefined if it is used to set any of the following:
+     * - a field from the following set: `maxTimeMS`, `cursor`, `explain`, [comment][comment];
+     * - a field that is configurable via means other than [ChangeStreamFlow] methods;
+     * - a field that is also set via a different [ChangeStreamFlow] method.
+     *
+     * @param name The name of the optional command field.
+     * @param value The value of the field specified by `name`. It is encoded via the configured [CodecRegistry], which
+     *   must have a codec for [Document] regardless of the type of `value`.
+     * @return `this`.
+     * @since 5.16
+     */
     public fun commandOption(name: String, value: Any): ChangeStreamFlow<T> = apply {
         wrapped.commandOption(name, value)
     }

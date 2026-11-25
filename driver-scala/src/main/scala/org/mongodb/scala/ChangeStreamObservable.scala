@@ -205,6 +205,22 @@ case class ChangeStreamObservable[TResult](private val wrapped: ChangeStreamPubl
    */
   def first(): SingleObservable[ChangeStreamDocument[TResult]] = wrapped.first()
 
+  /**
+   * Sets an optional field of the `aggregate` command in situations when there is no method that better satisfies your needs.
+   * The behavior of this method is undefined if it is used to set any of the following:
+   *  - a field from the following set:
+   *    `maxTimeMS`, `cursor`, `explain`,
+   *    [[comment(comment:org\.mongodb\.scala\.bson\.BsonValue)* comment]];
+   *  - a field that is configurable via means other than [[ChangeStreamObservable]] methods;
+   *  - a field that is also set via a different [[ChangeStreamObservable]] method.
+   *
+   * @param name The name of the optional command field.
+   * @param value The value of the field specified by `name`.
+   * It is encoded via the configured `CodecRegistry`,
+   * which must have a codec for `org.bson.Document` regardless of the type of `value`.
+   * @return `this`.
+   * @since 5.16
+   */
   def commandOption(name: String, value: Any): ChangeStreamObservable[TResult] = {
     wrapped.commandOption(name, value)
     this
