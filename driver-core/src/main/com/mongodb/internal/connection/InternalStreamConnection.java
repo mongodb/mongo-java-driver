@@ -504,10 +504,13 @@ public class InternalStreamConnection implements InternalConnection {
         if (message.isResponseExpected()) {
             return receiveCommandMessageResponse(decoder, commandEventSender, operationContext, tracingSpan, tracingScope);
         } else {
-            commandEventSender.sendSucceededEventForOneWayCommand();
-            if (tracingSpan != null) {
-                tracingScope.close();
-                tracingSpan.end();
+            try {
+                commandEventSender.sendSucceededEventForOneWayCommand();
+            } finally {
+                if (tracingSpan != null) {
+                    tracingScope.close();
+                    tracingSpan.end();
+                }
             }
             return null;
         }
@@ -812,8 +815,11 @@ public class InternalStreamConnection implements InternalConnection {
                 commandEventSender.sendFailedEvent(t);
                 callback.onResult(null, t);
             } else if (!responseExpected) {
-                commandEventSender.sendSucceededEventForOneWayCommand();
-                callback.onResult(null, null);
+                try {
+                    commandEventSender.sendSucceededEventForOneWayCommand();
+                } finally {
+                    callback.onResult(null, null);
+                }
             } else {
                 readAsync(MESSAGE_HEADER_LENGTH, operationContext, new MessageHeaderCallback(operationContext, (responseBuffers, t1) -> {
                     if (t1 != null) {

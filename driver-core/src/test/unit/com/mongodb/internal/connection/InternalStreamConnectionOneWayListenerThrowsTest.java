@@ -42,6 +42,7 @@ import org.bson.codecs.BsonDocumentCodec;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -54,19 +55,21 @@ import static java.util.Collections.singletonList;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
- * Reproduction for JAVA-6369 (command tracing span scope leaks when a {@link CommandListener} throws).
+ * Tests for JAVA-6369: command tracing cleanup on the one-way path when a {@link CommandListener} throws.
  *
  * <p>For a one-way command (no reply expected, e.g. an unacknowledged {@code w:0} insert), {@link InternalStreamConnection}
  * dispatches the {@code commandSucceeded} event before it closes the tracing scope and ends the command span. When the
- * listener throws an {@link Error} (which {@code ProtocolHelper} does not swallow), the tracing cleanup that follows is
- * skipped: on the sync path the scope stays open on the calling thread and the span is never ended, and on the async
- * path the span is never ended because the tracing callback that ends it is never invoked. A span that is never ended
- * is never exported. These tests fail today and are expected to pass once the cleanup is moved into a {@code finally}.
+ * listener throws an {@link Error} (which {@code ProtocolHelper} does not swallow), the error still propagates, but the
+ * tracing cleanup runs in a {@code finally}: on the sync path the scope is closed and the span ended, and on the async
+ * path the callback is completed successfully (the write did succeed), which runs the tracing callback that ends the span.
+ * The span is not marked as errored, because only the application's listener failed.
  */
 class InternalStreamConnectionOneWayListenerThrowsTest {
 
@@ -75,8 +78,6 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
     /**
      * Expected: when the listener throws from {@code commandSucceeded} on the sync one-way path, the error
      * propagates and the tracing scope is still closed and the span still ended exactly once.
-     * Today: both the scope close and the span end are skipped, so the scope leaks on the thread and the span
-     * is never exported.
      */
     @Test
     void syncOneWayCommandCleansUpTracingWhenListenerThrows() {
@@ -103,13 +104,12 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
 
     /**
      * Expected: when the listener throws from {@code commandSucceeded} on the async one-way path, the span is
-     * still ended exactly once. The per-event scope is already closed by {@code TracingScopedCommandEventSender}.
-     * Today: the throw escapes before {@code callback.onResult} runs, so the tracing callback that ends the span
-     * never runs and the span is never exported.
+     * still ended exactly once and the user callback is completed successfully, while the error still surfaces to
+     * the caller that completed the write. The per-event scope is closed by {@code TracingScopedCommandEventSender}.
      *
      * <p>The write must complete after {@code sendAndReceiveAsync} has returned, as it does with a real async stream
      * (completion on an I/O thread). If the stub completed the write inline, the error would unwind into the
-     * {@code catch (Throwable)} of {@code sendAndReceiveAsyncInternal}, which ends the span and masks the leak.
+     * {@code catch (Throwable)} of {@code sendAndReceiveAsyncInternal} instead of the send callback under test.
      */
     @Test
     void asyncOneWayCommandEndsSpanWhenListenerThrows() {
@@ -141,7 +141,9 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
                 () -> assertEquals(1, span.endCount.get(),
                         "span must be ended exactly once even if the listener throws: end() was called "
                                 + span.endCount.get() + " time(s) because the tracing callback never ran"
-                                + " (user callback completed: " + callback.isDone() + "), so the span is never exported"));
+                                + " (user callback completed: " + callback.isDone() + "), so the span is never exported"),
+                () -> assertTrue(callback.isDone(), "the user callback must be completed even if the listener throws"),
+                () -> assertNull(callback.get(0, TimeUnit.SECONDS), "the user callback must be completed successfully"));
         connection.close();
     }
 
