@@ -521,7 +521,8 @@ public final class ClientBulkWriteOperation implements WriteOperation<ClientBulk
                 connection,
                 operationContext,
                 retryReadsSetting,
-                maxAdaptiveRetriesSetting)) {
+                maxAdaptiveRetriesSetting,
+                true)) {
 
            return cursor.exhaust();
         }
@@ -544,7 +545,8 @@ public final class ClientBulkWriteOperation implements WriteOperation<ClientBulk
                     connection,
                     operationContext,
                     retryReadsSetting,
-                    maxAdaptiveRetriesSetting);
+                    maxAdaptiveRetriesSetting,
+                    true);
 
             beginAsync().<List<List<BsonDocument>>>thenSupply(exhaustCallback -> {
                 cursor.exhaust(exhaustCallback);

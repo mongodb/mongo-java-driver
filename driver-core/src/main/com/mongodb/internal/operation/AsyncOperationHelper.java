@@ -392,8 +392,28 @@ final class AsyncOperationHelper {
                                                                     final OperationContext operationContext,
                                                                     final boolean retryReads,
                                                                     @Nullable final Integer maxAdaptiveRetriesSetting) {
+        return cursorDocumentToAsyncBatchCursor(timeoutMode, cursorDocument, batchSize, decoder, comment, source, connection,
+                operationContext, retryReads, maxAdaptiveRetriesSetting, false);
+    }
+
+    /**
+     * @param iteratedByOperation whether the operation creating the cursor iterates it to produce its own result, without
+     *                            exposing it to the caller
+     */
+    static <T> AsyncBatchCursor<T> cursorDocumentToAsyncBatchCursor(final TimeoutMode timeoutMode,
+                                                                    final BsonDocument cursorDocument,
+                                                                    final int batchSize,
+                                                                    final Decoder<T> decoder,
+                                                                    @Nullable final BsonValue comment,
+                                                                    final AsyncConnectionSource source,
+                                                                    final AsyncConnection connection,
+                                                                    final OperationContext operationContext,
+                                                                    final boolean retryReads,
+                                                                    @Nullable final Integer maxAdaptiveRetriesSetting,
+                                                                    final boolean iteratedByOperation) {
         return new AsyncCommandBatchCursor<>(timeoutMode, 0, operationContext, new AsyncCommandCursor<>(
-                cursorDocument, batchSize, decoder, comment, source, connection, retryReads, maxAdaptiveRetriesSetting
+                cursorDocument, batchSize, decoder, comment, source, connection, retryReads, maxAdaptiveRetriesSetting,
+                iteratedByOperation
         ));
     }
 

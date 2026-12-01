@@ -34,6 +34,7 @@ import io.micrometer.observation.ObservationRegistry;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.observability.micrometer.MongodbObservation.MONGODB_COMMAND;
 import static com.mongodb.observability.micrometer.MongodbObservation.MONGODB_OPERATION;
 import static com.mongodb.observability.micrometer.MongodbObservation.MONGODB_TRANSACTION;
@@ -278,6 +279,60 @@ public class TracingManager {
         }
 
         operationContext.setTracingSpan(span);
+        operationContext.setTransactionSpan(transactionSpan);
         return span;
+    }
+
+    /**
+     * Creates the operation span for a {@code getMore} the caller drives on a cursor.
+     * <p>
+     * The span is not nested under the operation span that created the cursor: it is parented on the transaction span the
+     * cursor was created under, if any, and otherwise on the current span of the application. It carries the id of the
+     * cursor the {@code getMore} operates on.
+     *
+     * @param cursorOperationContext the operation context of the cursor
+     * @param namespace              the namespace of the cursor
+     * @param cursorId               the id of the cursor the {@code getMore} is sent for
+     * @return the operation context to execute the {@code getMore} with, whose operation span is the created span
+     */
+    public OperationContext createGetMoreOperationSpan(final OperationContext cursorOperationContext, final MongoNamespace namespace,
+            final long cursorId) {
+        if (!isEnabled()) {
+            return cursorOperationContext;
+        }
+        OperationContext operationContext = cursorOperationContext.withTracingSpan(null);
+        Span span = assertNotNull(createOperationSpan(cursorOperationContext.getTransactionSpan(), operationContext, "getMore",
+                namespace));
+        MongodbObservationContext mongodbContext = span.getMongodbObservationContext();
+        if (mongodbContext != null) {
+            mongodbContext.setCursorId(cursorId);
+        }
+        return operationContext;
+    }
+
+    /**
+     * Records the id of the cursor a command created on its command span and on the operation span it is nested under.
+     * A cursor id of {@code 0} means no cursor remains open on the server, so it is not recorded.
+     *
+     * @param commandSpan      the command span
+     * @param operationContext the operation context of the command
+     * @param cursorId         the cursor id the server returned
+     */
+    public static void setCreatedCursorId(final Span commandSpan, final OperationContext operationContext, final long cursorId) {
+        if (cursorId == 0) {
+            return;
+        }
+        setCursorId(commandSpan, cursorId);
+        Span operationSpan = operationContext.getTracingSpan();
+        if (operationSpan != null) {
+            setCursorId(operationSpan, cursorId);
+        }
+    }
+
+    private static void setCursorId(final Span span, final long cursorId) {
+        MongodbObservationContext mongodbContext = span.getMongodbObservationContext();
+        if (mongodbContext != null) {
+            mongodbContext.setCursorId(cursorId);
+        }
     }
 }
