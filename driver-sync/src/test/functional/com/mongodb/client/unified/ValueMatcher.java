@@ -128,6 +128,12 @@ final class ValueMatcher {
                                 value = value.asDocument().getNumber("$$lte");
                                 assertTrue(actualValue.asNumber().longValue() <= value.asNumber().longValue());
                                 return;
+                            case "$$gte":
+                                value = value.asDocument().getNumber("$$gte");
+                                assertNotNull(context.getMessage("Actual document must contain key " + key), actualValue);
+                                assertTrue(context.getMessage("Expected actual value " + actualValue + " to be >= " + value),
+                                        actualValue.asNumber().doubleValue() >= value.asNumber().doubleValue());
+                                return;
                             default:
                                 throw new UnsupportedOperationException("Unsupported special operator: " + value.asDocument().getFirstKey());
                         }
