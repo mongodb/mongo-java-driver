@@ -53,8 +53,7 @@ final class AggregatePublisherIntegrationTest extends com.mongodb.client.Aggrega
 
     @ParameterizedTest
     @EnumSource(PublisherExecutor.class)
-    void commandOptionIsSeparateForSeparateSubscriptions(final PublisherExecutor publisherExecutor)
-            throws Exception {
+    void commandOptionIsSeparateForSeparateSubscriptions(final PublisherExecutor publisherExecutor) throws Exception {
         TestCommandListener commandListener = new TestCommandListener();
         CountDownLatch commandOptionChanged = new CountDownLatch(1);
         try (com.mongodb.reactivestreams.client.MongoClient client = MongoClients.create(getMongoClientSettingsBuilder()
@@ -63,7 +62,7 @@ final class AggregatePublisherIntegrationTest extends com.mongodb.client.Aggrega
                     @Override
                     public void connectionCheckedOut(final ConnectionCheckedOutEvent event) {
                         try {
-                            // block subscriptions from executing commands
+                            // block executions
                             com.mongodb.assertions.Assertions.assertTrue(
                                     commandOptionChanged.await(TIMEOUT_DURATION.toMillis(), MILLISECONDS));
                         } catch (InterruptedException e) {
@@ -78,7 +77,7 @@ final class AggregatePublisherIntegrationTest extends com.mongodb.client.Aggrega
             publisher.commandOption("allowDiskUse", true);
             CompletableFuture<?> firstSubscription = publisherExecutor.apply(publisher);
             publisher.commandOption("allowDiskUse", false);
-            // unblock subscriptions from executing commands
+            // unblock executions
             commandOptionChanged.countDown();
             firstSubscription.get(TIMEOUT_DURATION.toMillis(), MILLISECONDS);
             assertTrue(publisherExecutor.getCommand(commandListener).getBoolean("allowDiskUse").getValue());

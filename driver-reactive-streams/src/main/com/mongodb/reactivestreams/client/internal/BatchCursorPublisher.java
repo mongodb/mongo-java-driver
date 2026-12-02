@@ -146,7 +146,7 @@ public abstract class BatchCursorPublisher<T> implements Publisher<T> {
      * @see #overridingCommandOption(String, Object)
      */
     Document getOverridingCommandOptions() {
-        // An application may mutate `overridingCommandOptions` via the `overridingCommandOption` method after subscribing to a `Publisher`.
+        // An application may mutate `overridingCommandOptions` after subscribing to a `Publisher`.
         // Such a mutation must not conflict with `overridingCommandOptions` being read while publishing.
         // That is why we must return a shallow copy of `overridingCommandOptions`.
         return new Document(overridingCommandOptions);

@@ -38,6 +38,7 @@ import org.bson.BsonDocument;
 import org.bson.BsonString;
 import org.bson.BsonTimestamp;
 import org.bson.BsonValue;
+import org.bson.Document;
 import org.bson.RawBsonDocument;
 import org.bson.codecs.Codec;
 import org.bson.codecs.RawBsonDocumentCodec;
@@ -136,6 +137,14 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
     public <TDocument> MongoIterable<TDocument> withDocumentClass(final Class<TDocument> clazz) {
         return new MongoIterableImpl<TDocument>(getClientSession(), getExecutor(), getReadConcern(), getReadPreference(), getRetryReads(),
                 getTimeoutSettings()) {
+            {
+                Integer batchSize = ChangeStreamIterableImpl.this.getBatchSize();
+                if (batchSize != null) {
+                    this.batchSize(batchSize);
+                }
+                ChangeStreamIterableImpl.this.getOverridingCommandOptions().forEach(this::overridingCommandOption);
+            }
+
             @Override
             public MongoCursor<TDocument> iterator() {
                 return cursor();
@@ -143,7 +152,9 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
 
             @Override
             public MongoChangeStreamCursor<TDocument> cursor() {
-                return new MongoChangeStreamCursorImpl<>(execute(getBatchSize()), codecRegistry.get(clazz), initialResumeToken());
+                return new MongoChangeStreamCursorImpl<>(
+                        execute(getBatchSize(), getOverridingCommandOptions()),
+                        codecRegistry.get(clazz), initialResumeToken());
             }
 
             @Override
@@ -154,16 +165,6 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
             @Override
             protected OperationExecutor getExecutor() {
                 return ChangeStreamIterableImpl.this.getExecutor();
-            }
-
-            @Nullable
-            @Override
-            public Integer getBatchSize() {
-                Integer batchSize = super.getBatchSize();
-                if (batchSize == null) {
-                    batchSize = ChangeStreamIterableImpl.this.getBatchSize();
-                }
-                return batchSize;
             }
         };
     }
@@ -214,7 +215,7 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
 
     @Override
     public MongoChangeStreamCursor<ChangeStreamDocument<TResult>> cursor() {
-        return new MongoChangeStreamCursorImpl<>(execute(getBatchSize()), codec, initialResumeToken());
+        return new MongoChangeStreamCursorImpl<>(execute(getBatchSize(), getOverridingCommandOptions()), codec, initialResumeToken());
     }
 
     @Nullable
@@ -238,19 +239,23 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
         return getExecutor(operations.createTimeoutSettings(0, maxAwaitTimeMS));
     }
 
-    private ReadOperationCursor<RawBsonDocument> createChangeStreamOperation(@Nullable final Integer batchSize) {
+    private ReadOperationCursor<RawBsonDocument> createChangeStreamOperation(
+            @Nullable final Integer batchSize, final Document overridingCommandOptions) {
         return operations.changeStream(fullDocument, fullDocumentBeforeChange, pipeline, new RawBsonDocumentCodec(), changeStreamLevel,
                 batchSize, collation, comment, resumeToken, startAtOperationTime, startAfter, showExpandedEvents,
-                getOverridingCommandOptions());
+                overridingCommandOptions);
     }
 
     /**
      * @param batchSize This parameter exists to allow both {@code this} {@link ChangeStreamIterableImpl},
-     * and the {@link MongoIterable} created and returned by {@link withDocumentClass}
+     * and the {@link MongoIterable} created and returned by {@link #withDocumentClass(Class)}
      * to pass their own {@link #getBatchSize()}.
+     * @param overridingCommandOptions See {@code batchSize}.
      */
-    private BatchCursor<RawBsonDocument> execute(@Nullable final Integer batchSize) {
-        return getExecutor().execute(createChangeStreamOperation(batchSize), getReadPreference(), getReadConcern(), getClientSession());
+    private BatchCursor<RawBsonDocument> execute(@Nullable final Integer batchSize, final Document overridingCommandOptions) {
+        return getExecutor().execute(
+                createChangeStreamOperation(batchSize, overridingCommandOptions),
+                getReadPreference(), getReadConcern(), getClientSession());
     }
 
     private BsonDocument initialResumeToken() {

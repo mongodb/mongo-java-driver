@@ -130,7 +130,13 @@ public abstract class MongoIterableImpl<TResult> implements MongoIterable<TResul
      * @see #overridingCommandOption(String, Object)
      */
     Document getOverridingCommandOptions() {
-        return overridingCommandOptions;
+        // If a change stream is resumed, the `aggregate` command executed when resuming must be the same
+        // as the one used to create the original cursor.
+        // An application may mutate `overridingCommandOptions` after creating the original cursor.
+        // Such a mutation must not conflict with `overridingCommandOptions` being read when resuming.
+        // That is why we must return a shallow copy of `overridingCommandOptions` here,
+        // even if there are effectively other copies made down the execution.
+        return new Document(overridingCommandOptions);
     }
 
     @Override

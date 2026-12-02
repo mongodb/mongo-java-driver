@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
@@ -66,15 +67,18 @@ final class ChangeStreamPublisherIntegrationTest extends com.mongodb.client.Chan
     /**
      * {@link ChangeStreamPublisher#withDocumentClass(Class)} returns a new {@link BatchCursorPublisher},
      * which must handle batch size correctly.
+     *
+     * @param batchSizeBeforeWithDocumentClass Is never {@code false} because the corresponding reactive API usage is impossible.
      */
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {true})
     @Override
-    protected void batchSizeWorksForWithDocumentClass() {
-        super.batchSizeWorksForWithDocumentClass();
+    protected void batchSizeWorksForWithDocumentClass(final boolean batchSizeBeforeWithDocumentClass) {
+        super.batchSizeWorksForWithDocumentClass(batchSizeBeforeWithDocumentClass);
     }
 
     /**
-     * @see #batchSizeWorksForWithDocumentClass()
+     * @see #batchSizeWorksForWithDocumentClass(boolean)
      */
     @Test
     @Override
@@ -84,8 +88,7 @@ final class ChangeStreamPublisherIntegrationTest extends com.mongodb.client.Chan
 
     @ParameterizedTest
     @EnumSource(PublisherExecutor.class)
-    void commandOptionIsSeparateForSeparateSubscriptions(final PublisherExecutor publisherExecutor)
-            throws Exception {
+    void commandOptionIsSeparateForSeparateSubscriptions(final PublisherExecutor publisherExecutor) throws Exception {
         TestCommandListener commandListener = new TestCommandListener();
         CountDownLatch commandOptionChanged = new CountDownLatch(1);
         try (com.mongodb.reactivestreams.client.MongoClient client = MongoClients.create(getMongoClientSettingsBuilder()
@@ -94,7 +97,7 @@ final class ChangeStreamPublisherIntegrationTest extends com.mongodb.client.Chan
                     @Override
                     public void connectionCheckedOut(final ConnectionCheckedOutEvent event) {
                         try {
-                            // block subscriptions from executing commands
+                            // block executions
                             com.mongodb.assertions.Assertions.assertTrue(
                                     commandOptionChanged.await(TIMEOUT_DURATION.toMillis(), MILLISECONDS));
                         } catch (InterruptedException e) {
@@ -104,29 +107,28 @@ final class ChangeStreamPublisherIntegrationTest extends com.mongodb.client.Chan
                 }))
                 .build())) {
             MongoDatabase database = client.getDatabase(NAMESPACE.getDatabaseName());
-            database.drop();
             ChangeStreamPublisher<Document> publisher = database.getCollection(NAMESPACE.getCollectionName()).watch();
             publisher.commandOption("allowDiskUse", true);
             Disposable firstSubscription = publisherExecutor.apply(publisher);
             try {
                 publisher.commandOption("allowDiskUse", false);
-                // unblock subscriptions from executing commands
+                // unblock executions
                 commandOptionChanged.countDown();
-                assertCommand(commandListener, command -> assertTrue(command.getBoolean("allowDiskUse").getValue()));
+                waitForCommandAndAssert(commandListener, command -> assertTrue(command.getBoolean("allowDiskUse").getValue()));
             } finally {
                 firstSubscription.dispose();
             }
             commandListener.reset();
             Disposable secondSubscription = publisherExecutor.apply(publisher);
             try {
-                assertCommand(commandListener, command -> assertFalse(command.getBoolean("allowDiskUse").getValue()));
+                waitForCommandAndAssert(commandListener, command -> assertFalse(command.getBoolean("allowDiskUse").getValue()));
             } finally {
                 secondSubscription.dispose();
             }
         }
     }
 
-    private static void assertCommand(final TestCommandListener commandListener, final Consumer<BsonDocument> asserter) throws Exception {
+    private static void waitForCommandAndAssert(final TestCommandListener commandListener, final Consumer<BsonDocument> asserter) throws Exception {
         commandListener.waitForEvents(CommandStartedEvent.class, event -> event.getCommandName().equals("aggregate"), 1);
         asserter.accept(commandListener.getCommandStartedEvent("aggregate").getCommand());
     }

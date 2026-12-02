@@ -19,6 +19,7 @@ package com.mongodb.client;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoNamespace;
 import com.mongodb.client.model.Collation;
+import com.mongodb.client.model.changestream.ChangeStreamDocument;
 import com.mongodb.client.model.changestream.OperationType;
 import com.mongodb.event.CommandStartedEvent;
 import com.mongodb.internal.connection.TestCommandListener;
@@ -29,6 +30,8 @@ import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -37,9 +40,11 @@ import java.util.stream.Stream;
 
 import static com.mongodb.ClusterFixture.isDiscoverableReplicaSet;
 import static com.mongodb.client.Fixture.getMongoClientSettingsBuilder;
+import static com.mongodb.client.Fixture.getPrimary;
 import static java.util.stream.Collectors.toList;
-import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class ChangeStreamIterableIntegrationTest {
@@ -76,36 +81,18 @@ public class ChangeStreamIterableIntegrationTest {
      * {@link ChangeStreamIterable#withDocumentClass(Class)} returns a new {@link MongoIterable},
      * which must handle batch size correctly.
      */
-    @Test
-    protected void batchSizeWorksForWithDocumentClass() {
-        assertAll(
-                () -> assertBatchSizeWorksForWithDocumentClass(true, true),
-                () -> assertBatchSizeWorksForWithDocumentClass(true, false),
-                () -> assertBatchSizeWorksForWithDocumentClass(false, true),
-                () -> assertBatchSizeWorksForWithDocumentClass(false, false));
-    }
-
-    private void assertBatchSizeWorksForWithDocumentClass(final boolean chaining, final boolean batchSizeBeforeWithDocumentClass) {
-        commandListener.reset();
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void batchSizeWorksForWithDocumentClass(final boolean batchSizeBeforeWithDocumentClass) {
         int batchSize = 3;
         int batchCount = 2;
+        int ignoredBatchSize = batchSize * 2;
         ChangeStreamIterable<Document> iterable = collection.watch();
-        MongoIterable<Document> configuredIterable;
-        if (chaining) {
-            if (batchSizeBeforeWithDocumentClass) {
-                configuredIterable = iterable.batchSize(batchSize).withDocumentClass(Document.class);
-            } else {
-                configuredIterable = iterable.withDocumentClass(Document.class).batchSize(batchSize);
-            }
-        } else {
-            if (batchSizeBeforeWithDocumentClass) {
-                iterable.batchSize(batchSize);
-                configuredIterable = iterable.withDocumentClass(Document.class);
-            } else {
-                configuredIterable = iterable.withDocumentClass(Document.class);
-                iterable.batchSize(batchSize);
-            }
-        }
+        iterable.batchSize(ignoredBatchSize);
+        MongoIterable<Document> configuredIterable = batchSizeBeforeWithDocumentClass
+                ? iterable.batchSize(batchSize).withDocumentClass(Document.class)
+                : iterable.withDocumentClass(Document.class).batchSize(batchSize);
+        iterable.batchSize(ignoredBatchSize);
         try (MongoCursor<Document> cursor = configuredIterable.cursor()) {
             List<Document> insertedDocuments = Stream.generate(Document::new).limit(batchSize * batchCount).collect(toList());
             collection.insertMany(insertedDocuments);
@@ -119,37 +106,17 @@ public class ChangeStreamIterableIntegrationTest {
     }
 
     /**
-     * @see #batchSizeWorksForWithDocumentClass()
+     * @see #batchSizeWorksForWithDocumentClass(boolean)
      */
     @Test
     protected void commandOptionWorksForWithDocumentClass() {
-        assertAll(
-                () -> commandOptionWorksForWithDocumentClass(true, true),
-                () -> commandOptionWorksForWithDocumentClass(false, true),
-                () -> commandOptionWorksForWithDocumentClass(false, false));
-    }
-
-    private void commandOptionWorksForWithDocumentClass(final boolean chaining, final boolean commandOptionBeforeWithDocumentClass) {
-        commandListener.reset();
         assertCommand(
                 iterable -> {
                     Document collation = new Document("locale", "en");
-                    MongoIterable<Document> configuredIterable;
-                    if (chaining) {
-                        if (commandOptionBeforeWithDocumentClass) {
-                            configuredIterable = iterable.commandOption("collation", collation).withDocumentClass(Document.class);
-                        } else {
-                            throw com.mongodb.assertions.Assertions.fail("this variant is not expressible in code");
-                        }
-                    } else {
-                        if (commandOptionBeforeWithDocumentClass) {
-                            iterable.commandOption("collation", collation);
-                            configuredIterable = iterable.withDocumentClass(Document.class);
-                        } else {
-                            configuredIterable = iterable.withDocumentClass(Document.class);
-                            iterable.commandOption("collation", collation);
-                        }
-                    }
+                    Document ignoredCollation = new Document("locale", "ignored");
+                    iterable.commandOption("collation", ignoredCollation);
+                    MongoIterable<Document> configuredIterable = iterable.commandOption("collation", collation).withDocumentClass(Document.class);
+                    iterable.commandOption("collation", ignoredCollation);
                     return configuredIterable;
                 },
                 command -> {
@@ -167,6 +134,31 @@ public class ChangeStreamIterableIntegrationTest {
                 command -> {
                     assertEquals(new BsonDocument("locale", new BsonString("en")), command.getDocument("collation"));
                 });
+    }
+
+    @Test
+    void commandOptionsReusedWithoutModificationsWhenResuming() throws Exception {
+        BsonDocument causeChangeStreamResumeFailPoint = BsonDocument.parse("{"
+                + "    configureFailPoint: 'failCommand',"
+                + "    mode: { times: 1 },"
+                + "    data: {"
+                + "        failCommands: ['getMore'],"
+                + "        errorCode: 10107,"
+                + "        errorLabels: ['ResumableChangeStreamError']"
+                + "    }"
+                + "}");
+        ChangeStreamIterable<Document> iterable = collection.watch().commandOption("allowDiskUse", true);
+        try (FailPoint ignored = FailPoint.enable(causeChangeStreamResumeFailPoint, getPrimary());
+             MongoChangeStreamCursor<ChangeStreamDocument<Document>> cursor = iterable.cursor()) {
+            iterable.commandOption("allowDiskUse", false);
+            collection.insertOne(new Document());
+            // change stream resumes here, another `aggregate` is executed
+            assertNotNull(cursor.next());
+        }
+        List<BsonDocument> commands = commandListener.getCommandStartedEvents("aggregate").stream()
+                .map(CommandStartedEvent::getCommand).collect(toList());
+        assertEquals(2, commands.size());
+        commands.forEach(command -> assertTrue(command.getBoolean("allowDiskUse").getValue()));
     }
 
     private void assertCommand(
