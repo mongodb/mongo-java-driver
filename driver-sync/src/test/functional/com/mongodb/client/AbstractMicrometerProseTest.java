@@ -32,12 +32,17 @@ import com.mongodb.observability.micrometer.MongodbObservation;
 import com.mongodb.observability.ObservabilitySettings;
 import com.mongodb.client.observability.SpanTree;
 import com.mongodb.client.observability.SpanTree.SpanNode;
+import com.mongodb.event.ConnectionCheckedInEvent;
+import com.mongodb.event.ConnectionCheckedOutEvent;
+import com.mongodb.event.ConnectionCreatedEvent;
+import com.mongodb.internal.connection.TestConnectionPoolListener;
 import com.mongodb.connection.ClusterConnectionMode;
 import com.mongodb.connection.ClusterSettings;
 import com.mongodb.observability.micrometer.MicrometerObservabilitySettings;
 import io.micrometer.common.KeyValues;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationConvention;
+import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.exporter.FinishedSpan;
 import io.micrometer.tracing.test.reporter.inmemory.InMemoryOtelSetup;
@@ -61,6 +66,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static com.mongodb.ClusterFixture.getCredential;
@@ -625,6 +632,61 @@ public abstract class AbstractMicrometerProseTest {
 
     // Tests 14 and 15 apply only to driver-managed log output and are not applicable to Java: the driver logs through SLF4J and
     // has no driver-managed log destinations. The reactive subclass runs Tests 10 to 13 as the asynchronous API.
+
+    /**
+     * Not a numbered spec prose test: an application {@link ObservationHandler} that throws from {@code onScopeOpened}
+     * while the "Connection checked in" message is emitted must not abort {@code PooledConnection.close()}. Micrometer
+     * switches the thread's current scope before notifying handlers and does not protect the notification, so without the
+     * driver's guard the check-in is skipped and the connection leaks. With a single-connection pool, a leak makes the
+     * second operation time out waiting for a connection.
+     */
+    @DisplayName("A throwing observation handler at connection check-in does not leak the connection")
+    @Test
+    void testThrowingObservationHandlerAtConnectionCheckedInDoesNotLeakTheConnection() throws InterruptedException, TimeoutException {
+        String appName = "otel-log-throwing-handler-checkin";
+        AtomicInteger thrown = new AtomicInteger();
+        observationRegistry.observationConfig().observationHandler(new ObservationHandler<Observation.Context>() {
+            @Override
+            public boolean supportsContext(final Observation.Context context) {
+                // the check-in message is emitted in the scope of the operation span
+                return context instanceof MongodbObservationContext
+                        && ((MongodbObservationContext) context).getObservationType() == MongodbObservation.MONGODB_OPERATION;
+            }
+
+            @Override
+            public void onScopeOpened(final Observation.Context context) {
+                // the scope is opened from Span.runInScope <- PooledConnection.connectionCheckedIn, before the pool listener runs
+                for (StackTraceElement element : Thread.currentThread().getStackTrace()) {
+                    if (element.getMethodName().equals("connectionCheckedIn")) {
+                        thrown.incrementAndGet();
+                        throw new RuntimeException("thrown from onScopeOpened at connection check-in");
+                    }
+                }
+            }
+        });
+        TestConnectionPoolListener poolListener = new TestConnectionPoolListener(asList("connectionCreatedEvent",
+                "connectionCheckedOutEvent", "connectionCheckedInEvent"));
+        MongoClientSettings settings = MongoClientSettings.builder(tracedSettings(appName))
+                .applyToConnectionPoolSettings(b -> b
+                        .maxSize(1)
+                        .maxWaitTime(5, TimeUnit.SECONDS)
+                        .addConnectionPoolListener(poolListener))
+                .build();
+        // the interceptor force-enables structured logging, so the check-in message (and its scope opening) is emitted
+        try (SpanRecordingInterceptor ignored = new SpanRecordingInterceptor(appName, inMemoryOtel.getTracer());
+             MongoClient client = createMongoClient(settings)) {
+            MongoCollection<Document> collection = client.getDatabase(getDefaultDatabaseName()).getCollection("test");
+            collection.insertOne(new Document("x", 1));
+            collection.insertOne(new Document("x", 2));
+
+            poolListener.waitForEvent(ConnectionCheckedInEvent.class, 2, 5, TimeUnit.SECONDS);
+            assertTrue(thrown.get() >= 2, "the handler must have thrown at each check-in, threw " + thrown.get());
+            assertEquals(2, poolListener.countEvents(ConnectionCheckedOutEvent.class), "each operation must check a connection out");
+            assertEquals(2, poolListener.countEvents(ConnectionCheckedInEvent.class), "every connection must be checked back in");
+            assertEquals(1, poolListener.countEvents(ConnectionCreatedEvent.class), "one connection must be created and reused");
+            assertNoSpanIsCurrent();
+        }
+    }
 
     /**
      * Runs {@code body} in a transaction on {@code session}, as the spec's {@code withTransaction} step requires.
