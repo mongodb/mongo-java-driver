@@ -32,6 +32,9 @@ import com.mongodb.internal.async.function.RetryControl;
 import com.mongodb.internal.binding.ConnectionSource;
 import com.mongodb.internal.connection.Connection;
 import com.mongodb.internal.connection.OperationContext;
+import com.mongodb.internal.observability.micrometer.Span;
+import com.mongodb.internal.observability.micrometer.SpanScope;
+import com.mongodb.internal.observability.micrometer.TracingManager;
 import com.mongodb.internal.validator.NoOpFieldNameValidator;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
@@ -72,6 +75,11 @@ class CommandCursor<T> implements Cursor<T> {
     private final boolean retryReads;
     @Nullable
     private final Integer maxAdaptiveRetriesSetting;
+    /**
+     * Whether the operation that creates this cursor iterates it to produce its own result, without exposing it to the caller.
+     * If so, its {@code getMore} commands nest under that operation's span instead of each getting an operation span.
+     */
+    private final boolean iteratedByOperation;
 
     private int batchSize;
     private CommandCursorResult<T> commandCursorResult;
@@ -87,6 +95,20 @@ class CommandCursor<T> implements Cursor<T> {
             final Connection connection,
             final boolean retryReads,
             @Nullable final Integer maxAdaptiveRetriesSetting) {
+        this(commandCursorDocument, batchSize, decoder, comment, connectionSource, connection, retryReads, maxAdaptiveRetriesSetting,
+                false);
+    }
+
+    CommandCursor(
+            final BsonDocument commandCursorDocument,
+            final int batchSize,
+            final Decoder<T> decoder,
+            @Nullable final BsonValue comment,
+            final ConnectionSource connectionSource,
+            final Connection connection,
+            final boolean retryReads,
+            @Nullable final Integer maxAdaptiveRetriesSetting,
+            final boolean iteratedByOperation) {
         ConnectionDescription connectionDescription = connection.getDescription();
         this.commandCursorResult = toCommandCursorResult(connectionDescription.getServerAddress(), FIRST_BATCH, commandCursorDocument);
         this.namespace = commandCursorResult.getNamespace();
@@ -100,6 +122,7 @@ class CommandCursor<T> implements Cursor<T> {
         resourceManager = new ResourceManager(namespace, connectionSource, connectionToPin, commandCursorResult.getServerCursor());
         this.retryReads = retryReads;
         this.maxAdaptiveRetriesSetting = maxAdaptiveRetriesSetting;
+        this.iteratedByOperation = iteratedByOperation;
     }
 
     @Override
@@ -230,8 +253,27 @@ class CommandCursor<T> implements Cursor<T> {
         return maxWireVersion;
     }
 
-    private void getMore(final OperationContext operationContext) {
+    private void getMore(final OperationContext cursorOperationContext) {
         ServerCursor serverCursor = assertNotNull(resourceManager.getServerCursor());
+        TracingManager tracingManager = cursorOperationContext.getTracingManager();
+        if (!tracingManager.isEnabled() || iteratedByOperation) {
+            getMore(serverCursor, cursorOperationContext);
+            return;
+        }
+        OperationContext operationContext = tracingManager.createGetMoreOperationSpan(cursorOperationContext, namespace,
+                serverCursor.getId());
+        Span span = assertNotNull(operationContext.getTracingSpan());
+        try (SpanScope ignored = span.openScope()) {
+            getMore(serverCursor, operationContext);
+        } catch (RuntimeException e) {
+            span.error(e);
+            throw e;
+        } finally {
+            span.end();
+        }
+    }
+
+    private void getMore(final ServerCursor serverCursor, final OperationContext operationContext) {
         RetryControl<SpecRetryPolicy> retryControl = createSpecRetryControl(
                 overloadForRead(retryReads, maxAdaptiveRetriesSetting), operationContext);
         Supplier<Void> retryingCommandExecutor = decorateWithRetries(retryControl, operationContext, () -> {

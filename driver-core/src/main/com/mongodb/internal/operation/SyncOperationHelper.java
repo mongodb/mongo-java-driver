@@ -388,8 +388,30 @@ final class SyncOperationHelper {
             final OperationContext operationContext,
             final boolean retryReads,
             @Nullable final Integer maxAdaptiveRetriesSetting) {
+        return cursorDocumentToBatchCursor(timeoutMode, cursorDocument, batchSize, decoder, comment, source, connection,
+                operationContext, retryReads, maxAdaptiveRetriesSetting, false);
+    }
+
+    /**
+     * @param iteratedByOperation whether the operation creating the cursor iterates it to produce its own result, without
+     *                            exposing it to the caller
+     */
+    static <T> BatchCursor<T> cursorDocumentToBatchCursor(
+            final TimeoutMode timeoutMode,
+            final BsonDocument cursorDocument,
+            final int batchSize,
+            final Decoder<T> decoder,
+            @Nullable
+            final BsonValue comment,
+            final ConnectionSource source,
+            final Connection connection,
+            final OperationContext operationContext,
+            final boolean retryReads,
+            @Nullable final Integer maxAdaptiveRetriesSetting,
+            final boolean iteratedByOperation) {
         return new CommandBatchCursor<>(timeoutMode, 0, operationContext, new CommandCursor<>(
-                cursorDocument, batchSize, decoder, comment, source, connection, retryReads, maxAdaptiveRetriesSetting
+                cursorDocument, batchSize, decoder, comment, source, connection, retryReads, maxAdaptiveRetriesSetting,
+                iteratedByOperation
         ));
 
     }

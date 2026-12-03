@@ -31,6 +31,7 @@ import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.observability.micrometer.Span;
 import com.mongodb.internal.observability.micrometer.TracingManager;
+import com.mongodb.internal.observability.micrometer.TransactionSpan;
 import com.mongodb.internal.operation.OperationHelper;
 import com.mongodb.internal.session.SessionContext;
 import com.mongodb.internal.thread.AsyncClientExecutor;
@@ -66,6 +67,8 @@ public class OperationContext {
     private final AsyncClientExecutor clientExecutor;
     @Nullable
     private Span tracingSpan;
+    @Nullable
+    private TransactionSpan transactionSpan;
 
     @VisibleForTesting(otherwise = PRIVATE)
     public OperationContext(final RequestContext requestContext, final SessionContext sessionContext, final TimeoutContext timeoutContext,
@@ -83,6 +86,7 @@ public class OperationContext {
                 tracingManager,
                 serverApi,
                 operationName,
+                null,
                 null);
     }
 
@@ -97,6 +101,7 @@ public class OperationContext {
                 tracingManager,
                 serverApi,
                 operationName,
+                null,
                 null);
     }
 
@@ -119,17 +124,17 @@ public class OperationContext {
 
     public OperationContext withSessionContext(final SessionContext sessionContext) {
         return new OperationContext(id, requestContext, sessionContext, timeoutContext, serverDeprioritization, clientExecutor,
-                tracingManager, serverApi, operationName, tracingSpan);
+                tracingManager, serverApi, operationName, tracingSpan, transactionSpan);
     }
 
     public OperationContext withTimeoutContext(final TimeoutContext timeoutContext) {
         return new OperationContext(id, requestContext, sessionContext, timeoutContext, serverDeprioritization, clientExecutor,
-                tracingManager, serverApi, operationName, tracingSpan);
+                tracingManager, serverApi, operationName, tracingSpan, transactionSpan);
     }
 
     public OperationContext withOperationName(final String operationName) {
         return new OperationContext(id, requestContext, sessionContext, timeoutContext, serverDeprioritization, clientExecutor,
-                tracingManager, serverApi, operationName, tracingSpan);
+                tracingManager, serverApi, operationName, tracingSpan, transactionSpan);
     }
 
     /**
@@ -139,7 +144,7 @@ public class OperationContext {
     public OperationContext withNewServerDeprioritization() {
         return new OperationContext(id, requestContext, sessionContext, timeoutContext,
                 new ServerDeprioritization(serverDeprioritization.enableOverloadRetargeting), clientExecutor,
-                tracingManager, serverApi, operationName, tracingSpan);
+                tracingManager, serverApi, operationName, tracingSpan, transactionSpan);
     }
 
     public long getId() {
@@ -185,6 +190,28 @@ public class OperationContext {
         this.tracingSpan = tracingSpan;
     }
 
+    /**
+     * Returns a copy whose operation span is {@code tracingSpan}, for an operation the caller starts on a resource another
+     * operation created, such as a {@code getMore} on a cursor.
+     */
+    public OperationContext withTracingSpan(@Nullable final Span tracingSpan) {
+        return new OperationContext(id, requestContext, sessionContext, timeoutContext, serverDeprioritization, clientExecutor,
+                tracingManager, serverApi, operationName, tracingSpan, transactionSpan);
+    }
+
+    /**
+     * The transaction span the operation span was created under, or {@code null} if the operation is not part of a traced
+     * transaction.
+     */
+    @Nullable
+    public TransactionSpan getTransactionSpan() {
+        return transactionSpan;
+    }
+
+    public void setTransactionSpan(@Nullable final TransactionSpan transactionSpan) {
+        this.transactionSpan = transactionSpan;
+    }
+
     private OperationContext(final long id,
             final RequestContext requestContext,
             final SessionContext sessionContext,
@@ -194,7 +221,8 @@ public class OperationContext {
             final TracingManager tracingManager,
             @Nullable final ServerApi serverApi,
             @Nullable final String operationName,
-            @Nullable final Span tracingSpan) {
+            @Nullable final Span tracingSpan,
+            @Nullable final TransactionSpan transactionSpan) {
 
         this.id = id;
         this.serverDeprioritization = serverDeprioritization;
@@ -206,6 +234,7 @@ public class OperationContext {
         this.serverApi = serverApi;
         this.operationName = operationName;
         this.tracingSpan = tracingSpan;
+        this.transactionSpan = transactionSpan;
     }
 
     /**
