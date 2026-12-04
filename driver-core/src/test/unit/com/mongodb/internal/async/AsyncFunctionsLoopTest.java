@@ -184,7 +184,7 @@ abstract class AsyncFunctionsLoopTest extends AsyncFunctionsTryCatchTest {
                     }).thenRun(c -> {
                         plain(v.get());
                         c.complete(c);
-                    }).onErrorIf(t -> true, (e, c) -> {
+                    }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
                         throw new RuntimeException("wrapped", e);
                     }).finish(callback);
                 });
