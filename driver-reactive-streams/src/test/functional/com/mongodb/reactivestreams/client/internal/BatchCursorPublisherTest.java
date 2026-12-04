@@ -24,12 +24,15 @@ import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperationCursor;
 import org.bson.Document;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.MonoSink;
 import reactor.test.StepVerifier;
 
 import java.util.ArrayList;
@@ -38,6 +41,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
@@ -99,6 +103,7 @@ public class BatchCursorPublisherTest {
                 .expectNext(documents.get(0))
                 .expectComplete()
                 .verify();
+        Mockito.verify(batchCursor).close();
     }
 
     @Test
@@ -106,6 +111,37 @@ public class BatchCursorPublisherTest {
         StepVerifier.create(createVerifiableBatchCursor(emptyList()).first())
                 .expectComplete()
                 .verify();
+    }
+
+    @Test
+    @DisplayName("first() closes a cursor that is created after the subscription is cancelled")
+    public void testBatchCursorFirstClosesCursorCreatedAfterCancel() {
+        AtomicReference<MonoSink<AsyncBatchCursor<Document>>> cursorSink = new AtomicReference<>();
+        Mockito.doAnswer(invocation -> Mono.<AsyncBatchCursor<Document>>create(cursorSink::set))
+                .when(OPERATION_EXECUTOR)
+                .execute(eq(readOperation), eq(ReadPreference.primary()), eq(ReadConcern.DEFAULT), eq(null));
+
+        Disposable subscription = Mono.from(createBatchCursorPublisher().first()).subscribe();
+        subscription.dispose();
+        cursorSink.get().success(batchCursor);
+
+        Mockito.verify(batchCursor).close();
+        Mockito.verify(batchCursor, Mockito.never()).next(any(SingleResultCallback.class));
+    }
+
+    @Test
+    @DisplayName("first() closes the cursor when the subscription is cancelled while waiting for the first batch")
+    public void testBatchCursorFirstClosesCursorWhenCancelledDuringNext() {
+        Mockito.doAnswer(invocation -> Mono.fromCallable(() -> batchCursor))
+                .when(OPERATION_EXECUTOR)
+                .execute(eq(readOperation), eq(ReadPreference.primary()), eq(ReadConcern.DEFAULT), eq(null));
+        Mockito.doAnswer(invocation -> null).when(batchCursor).next(any(SingleResultCallback.class));
+
+        Disposable subscription = Mono.from(createBatchCursorPublisher().first()).subscribe();
+        Mockito.verify(batchCursor, Mockito.never()).close();
+
+        subscription.dispose();
+        Mockito.verify(batchCursor).close();
     }
 
     @Test
@@ -163,11 +199,8 @@ public class BatchCursorPublisherTest {
         return new ArrayList<>(expected.stream().collect(groupingBy(it -> counter.getAndIncrement() / batchSize)).values());
     }
 
-    BatchCursorPublisher<Document> createVerifiableBatchCursor(final List<Document> expected, final int batchSize,
-                                                                    final boolean errorCreatingCursor, final boolean errorOnEmpty) {
-
-        BatchCursorPublisher<Document> publisher = new BatchCursorPublisher<Document>(
-                null, OPERATION_PUBLISHER) {
+    BatchCursorPublisher<Document> createBatchCursorPublisher() {
+        return new BatchCursorPublisher<Document>(null, OPERATION_PUBLISHER) {
             @Override
             ReadOperationCursor<Document> asReadOperation(final int initialBatchSize) {
                 return readOperation;
@@ -178,6 +211,12 @@ public class BatchCursorPublisherTest {
                 return (Operations::getTimeoutSettings);
             }
         };
+    }
+
+    BatchCursorPublisher<Document> createVerifiableBatchCursor(final List<Document> expected, final int batchSize,
+                                                                    final boolean errorCreatingCursor, final boolean errorOnEmpty) {
+
+        BatchCursorPublisher<Document> publisher = createBatchCursorPublisher();
 
         OperationExecutor executor = OPERATION_EXECUTOR;
 
