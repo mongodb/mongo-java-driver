@@ -65,6 +65,8 @@ import com.mongodb.internal.client.model.AggregationLevel;
 import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
 import com.mongodb.internal.operation.IndexHelper;
 import com.mongodb.internal.operation.Operations;
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
@@ -212,7 +214,8 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public long countDocuments() {
-        return countDocuments(new BsonDocument());
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
+        return executeCount(null, new BsonDocument(), new CountOptions());
     }
 
     @Override
@@ -222,12 +225,15 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public long countDocuments(final Bson filter, final CountOptions options) {
+        countRawQueryUse(filter);
         return executeCount(null, filter, options);
     }
 
     @Override
     public long countDocuments(final ClientSession clientSession) {
-        return countDocuments(clientSession, new BsonDocument());
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
+        notNull("clientSession", clientSession);
+        return executeCount(clientSession, new BsonDocument(), new CountOptions());
     }
 
     @Override
@@ -238,6 +244,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Override
     public long countDocuments(final ClientSession clientSession, final Bson filter, final CountOptions options) {
         notNull("clientSession", clientSession);
+        countRawQueryUse(filter);
         return executeCount(clientSession, filter, options);
     }
 
@@ -257,26 +264,41 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
                 .execute(operations.countDocuments(filter, options), readPreference, readConcern, clientSession);
     }
 
+    /**
+     * Counts one query use when the filter is a raw document. The check is one instanceof pair. The method does not walk or analyze the
+     * document. A hand-built document counts as raw. The counter measures the paradigm, not the correctness.
+     */
+    private static void countRawQueryUse(@Nullable final Bson filter) {
+        if (filter instanceof Document || filter instanceof BsonDocument) {
+            TelemetryStore.increment(ApiCounter.QUERY_RAW);
+        }
+    }
+
     @Override
     public <TResult> DistinctIterable<TResult> distinct(final String fieldName, final Class<TResult> resultClass) {
-        return distinct(fieldName, new BsonDocument(), resultClass);
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
+        return createDistinctIterable(null, fieldName, new BsonDocument(), resultClass);
     }
 
     @Override
     public <TResult> DistinctIterable<TResult> distinct(final String fieldName, final Bson filter, final Class<TResult> resultClass) {
+        countRawQueryUse(filter);
         return createDistinctIterable(null, fieldName, filter, resultClass);
     }
 
     @Override
     public <TResult> DistinctIterable<TResult> distinct(final ClientSession clientSession, final String fieldName,
                                                         final Class<TResult> resultClass) {
-        return distinct(clientSession, fieldName, new BsonDocument(), resultClass);
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
+        notNull("clientSession", clientSession);
+        return createDistinctIterable(clientSession, fieldName, new BsonDocument(), resultClass);
     }
 
     @Override
     public <TResult> DistinctIterable<TResult> distinct(final ClientSession clientSession, final String fieldName, final Bson filter,
                                                         final Class<TResult> resultClass) {
         notNull("clientSession", clientSession);
+        countRawQueryUse(filter);
         return createDistinctIterable(clientSession, fieldName, filter, resultClass);
     }
 
@@ -288,12 +310,14 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public FindIterable<TDocument> find() {
-        return find(new BsonDocument(), documentClass);
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
+        return createFindIterable(null, new BsonDocument(), documentClass);
     }
 
     @Override
     public <TResult> FindIterable<TResult> find(final Class<TResult> resultClass) {
-        return find(new BsonDocument(), resultClass);
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
+        return createFindIterable(null, new BsonDocument(), resultClass);
     }
 
     @Override
@@ -303,19 +327,22 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public <TResult> FindIterable<TResult> find(final Bson filter, final Class<TResult> resultClass) {
+        countRawQueryUse(filter);
         return createFindIterable(null, filter, resultClass);
     }
 
     @Override
     public FindIterable<TDocument> find(final ClientSession clientSession) {
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
         notNull("clientSession", clientSession);
-        return find(clientSession, new BsonDocument(), documentClass);
+        return createFindIterable(clientSession, new BsonDocument(), documentClass);
     }
 
     @Override
     public <TResult> FindIterable<TResult> find(final ClientSession clientSession, final Class<TResult> resultClass) {
+        // Bypass the filter-taking overloads. A synthetic empty filter must not count as a raw query.
         notNull("clientSession", clientSession);
-        return find(clientSession, new BsonDocument(), resultClass);
+        return createFindIterable(clientSession, new BsonDocument(), resultClass);
     }
 
     @Override
@@ -328,6 +355,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     public <TResult> FindIterable<TResult> find(final ClientSession clientSession, final Bson filter,
                                                 final Class<TResult> resultClass) {
         notNull("clientSession", clientSession);
+        countRawQueryUse(filter);
         return createFindIterable(clientSession, filter, resultClass);
     }
 
@@ -479,6 +507,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
                                              final List<? extends WriteModel<? extends TDocument>> requests,
                                              final BulkWriteOptions options) {
         notNull("requests", requests);
+        TelemetryStore.increment(ApiCounter.BULK_WRITE_COLLECTION);
         return getExecutor(timeoutSettings)
                 .execute(operations.bulkWrite(requests, options), readConcern, clientSession);
     }
@@ -548,6 +577,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public DeleteResult deleteOne(final Bson filter, final DeleteOptions options) {
+        countRawQueryUse(filter);
         return executeDelete(null, filter, options, false);
     }
 
@@ -559,6 +589,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Override
     public DeleteResult deleteOne(final ClientSession clientSession, final Bson filter, final DeleteOptions options) {
         notNull("clientSession", clientSession);
+        countRawQueryUse(filter);
         return executeDelete(clientSession, filter, options, false);
     }
 
@@ -569,6 +600,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public DeleteResult deleteMany(final Bson filter, final DeleteOptions options) {
+        countRawQueryUse(filter);
         return executeDelete(null, filter, options, true);
     }
 
@@ -580,6 +612,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Override
     public DeleteResult deleteMany(final ClientSession clientSession, final Bson filter, final DeleteOptions options) {
         notNull("clientSession", clientSession);
+        countRawQueryUse(filter);
         return executeDelete(clientSession, filter, options, true);
     }
 
@@ -729,6 +762,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Nullable
     private TDocument executeFindOneAndDelete(@Nullable final ClientSession clientSession, final Bson filter,
                                               final FindOneAndDeleteOptions options) {
+        countRawQueryUse(filter);
         return getExecutor(operations.createTimeoutSettings(options))
                 .execute(operations.findOneAndDelete(filter, options), readConcern, clientSession);
     }
@@ -762,6 +796,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Nullable
     private TDocument executeFindOneAndReplace(@Nullable final ClientSession clientSession, final Bson filter, final TDocument replacement,
                                                final FindOneAndReplaceOptions options) {
+        countRawQueryUse(filter);
         return getExecutor(operations.createTimeoutSettings(options))
                 .execute(operations.findOneAndReplace(filter, replacement, options), readConcern, clientSession);
     }
@@ -795,6 +830,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Nullable
     private TDocument executeFindOneAndUpdate(@Nullable final ClientSession clientSession, final Bson filter, final Bson update,
                                               final FindOneAndUpdateOptions options) {
+        countRawQueryUse(filter);
         return getExecutor(operations.createTimeoutSettings(options))
                 .execute(operations.findOneAndUpdate(filter, update, options), readConcern, clientSession);
     }
@@ -828,6 +864,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     @Nullable
     private TDocument executeFindOneAndUpdate(@Nullable final ClientSession clientSession, final Bson filter,
                                               final List<? extends Bson> update, final FindOneAndUpdateOptions options) {
+        countRawQueryUse(filter);
         return getExecutor(operations.createTimeoutSettings(options))
                 .execute(operations.findOneAndUpdate(filter, update, options), readConcern, clientSession);
     }
