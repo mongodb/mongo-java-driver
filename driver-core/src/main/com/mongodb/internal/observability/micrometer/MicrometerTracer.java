@@ -18,6 +18,8 @@ package com.mongodb.internal.observability.micrometer;
 
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.MongoNamespace;
+import com.mongodb.internal.diagnostics.logging.Logger;
+import com.mongodb.internal.diagnostics.logging.Loggers;
 import com.mongodb.lang.Nullable;
 import com.mongodb.observability.micrometer.DefaultMongodbObservationConvention;
 import com.mongodb.observability.micrometer.MongodbObservation;
@@ -57,10 +59,15 @@ public class MicrometerTracer implements Tracer {
     @VisibleForTesting(otherwise = PRIVATE)
     static final boolean MICROMETER_TRACING_ON_CLASSPATH = isMicrometerTracingOnClasspath();
 
+    private static final Logger LOGGER = Loggers.getLogger("observability");
+
     private final ObservationRegistry observationRegistry;
     private final boolean allowCommandPayload;
     private final int textMaxLength;
     private final ObservationConvention<MongodbObservationContext> convention;
+    /**
+     * Whether a scope failure has already been logged at WARN by this tracer; later ones are logged at DEBUG.
+     */
 
     private static boolean isMicrometerTracingOnClasspath() {
         try {
@@ -111,7 +118,7 @@ public class MicrometerTracer implements Tracer {
                 ((MongodbObservationContext) context).setRecording(false);
             }
         }
-        return new MicrometerSpan(started, namespace, textMaxLength);
+        return new MicrometerSpan(started, observationRegistry, namespace, textMaxLength);
     }
 
     @Override
@@ -235,39 +242,105 @@ public class MicrometerTracer implements Tracer {
 
     /**
      * Represents a Micrometer-based span.
+     * <p>
+     * Opening and closing its scope is guarded against application {@code ObservationHandler}s that throw; see {@link #openScope()}.
+     * One residual remains by design: Micrometer stops notifying handlers at the first {@code onScopeClosed} that throws, so a
+     * tracing handler registered before the throwing one may keep its own thread-local context on this span until an enclosing
+     * scope closes, although the registry's current scope is restored.
+     * </p>
      */
-    private static class MicrometerSpan implements Span {
+    static class MicrometerSpan implements Span {
         private final Observation observation;
+        private final ObservationRegistry registry;
         @Nullable
         private final MongoNamespace namespace;
         private final int queryTextLength;
-        @Nullable
-        private Observation.Scope scope;
 
         /**
          * Constructs a new {@link MicrometerSpan} instance with an associated Observation and MongoDB namespace.
          *
          * @param observation     The Micrometer {@link Observation}, or null if none exists.
+         * @param registry        The registry holding the thread's current observation scope.
          * @param namespace       The MongoDB namespace associated with the span.
          * @param queryTextLength The maximum length for query text truncation.
          */
-        MicrometerSpan(final Observation observation, @Nullable final MongoNamespace namespace, final int queryTextLength) {
+        MicrometerSpan(final Observation observation, final ObservationRegistry registry, @Nullable final MongoNamespace namespace,
+                final int queryTextLength) {
             this.namespace = namespace;
             this.observation = observation;
+            this.registry = registry;
             this.queryTextLength = queryTextLength;
         }
 
+        /**
+         * Micrometer switches the registry's current scope before notifying handlers of {@code onScopeOpened}, and notifies
+         * {@code onScopeClosed} before restoring the previous scope, both without protection. An application
+         * {@code ObservationHandler} that throws would otherwise leave the thread stuck on this span and abort the driver's
+         * work around the scope (for example a connection check-in). As with listener failures, a {@link RuntimeException}
+         * is reported and swallowed; {@link Error}s propagate.
+         */
         @Override
-        public void openScope() {
-            this.scope = observation.openScope();
+        public SpanScope openScope() {
+            Observation.Scope previous = registry.getCurrentObservationScope();
+            Observation.Scope scope;
+            try {
+                scope = observation.openScope();
+            } catch (RuntimeException e) {
+                restoreAfterFailedOpen(previous);
+                reportScopeFailure("open", e);
+                return SpanScope.NO_OP;
+            }
+            return () -> closeScope(scope, previous);
         }
 
-        @Override
-        public void closeScope() {
-            if (scope != null) {
+        private void closeScope(final Observation.Scope scope, @Nullable final Observation.Scope previous) {
+            try {
                 scope.close();
-                scope = null;
+            } catch (RuntimeException e) {
+                // Micrometer notifies the handlers before restoring the previous scope, so force the restore. Micrometer also stops
+                // notifying at the first handler that throws, so a tracing handler registered before the thrower may keep its
+                // thread-local context on this span until an enclosing scope closes; that residual is accepted.
+                registry.setCurrentObservationScope(previous);
+                reportScopeFailure("close", e);
             }
+        }
+
+        private void restoreAfterFailedOpen(@Nullable final Observation.Scope previous) {
+            Observation.Scope leaked = registry.getCurrentObservationScope();
+            try {
+                // closing the partially opened scope also lets handlers that did open (e.g. the tracing handler's thread-local) undo it.
+                // It also notifies handlers that never opened; when the same observation is already open in an enclosing scope, such
+                // a handler may undo the enclosing scope's tracing context for the rest of that scope. This is bounded: nothing stays
+                // stale once the enclosing scope closes.
+                if (leaked != null && leaked != previous && leaked.getCurrentObservation() == observation) {
+                    leaked.close();
+                }
+            } catch (RuntimeException closeFailure) {
+                // the thread-local is still forced back below and the open failure is reported by the caller
+                LOGGER.trace("Ignoring a failure while closing a partially opened span scope", closeFailure);
+            } finally {
+                registry.setCurrentObservationScope(previous);
+            }
+        }
+
+        private void reportScopeFailure(final String what, final RuntimeException e) {
+            try {
+                // an event rather than an error: the database operation itself did not fail. The event name stays fixed (the tracing
+                // handler exports it as the span event name); the exception goes on the span as a high-cardinality key-value.
+                observation.event(Observation.Event.of("mongodb.span.scope." + what + ".failed"));
+                observation.highCardinalityKeyValue("mongodb.span.scope.failure", e.toString());
+            } catch (RuntimeException eventFailure) {
+                // handlers are notified of events without protection too; the log line below still carries the failure
+                LOGGER.trace("Ignoring a failure while recording the span scope failure on the span", eventFailure);
+            }
+            String traceParent = context().traceParent();
+            String span = traceParent == null ? "<unavailable>" : traceParent;
+            String message = what.equals("open")
+                    ? "Failed to open the span scope; work in it is not correlated with span " + span
+                            + ". Recorded as an event on the span."
+                    : "Failed to close the span scope; the thread's tracing context may remain on span " + span
+                            + " until an enclosing scope closes. Recorded as an event on the span.";
+            LOGGER.warn(message, e);
         }
 
         @Override
