@@ -187,7 +187,7 @@ public class ChangeStreamFlow<T : Any>(private val wrapped: ChangeStreamPublishe
      * @param value The value of the field specified by `name`. It is encoded via the configured [CodecRegistry], which
      *   must have a codec for [Document] regardless of the type of `value`.
      * @return `this`.
-     * @since 5.16
+     * @since 5.17
      */
     public fun commandOption(name: String, value: Any): ChangeStreamFlow<T> = apply {
         wrapped.commandOption(name, value)

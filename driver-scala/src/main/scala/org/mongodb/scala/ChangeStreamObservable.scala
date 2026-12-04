@@ -219,7 +219,7 @@ case class ChangeStreamObservable[TResult](private val wrapped: ChangeStreamPubl
    * It is encoded via the configured `CodecRegistry`,
    * which must have a codec for `org.bson.Document` regardless of the type of `value`.
    * @return `this`.
-   * @since 5.16
+   * @since 5.17
    */
   def commandOption(name: String, value: Any): ChangeStreamObservable[TResult] = {
     wrapped.commandOption(name, value)

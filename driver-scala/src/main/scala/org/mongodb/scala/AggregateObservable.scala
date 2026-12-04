@@ -277,7 +277,7 @@ case class AggregateObservable[TResult](private val wrapped: AggregatePublisher[
    * It is encoded via the configured `CodecRegistry`,
    * which must have a codec for `org.bson.Document` regardless of the type of `value`.
    * @return `this`.
-   * @since 5.16
+   * @since 5.17
    */
   def commandOption(name: String, value: Any): AggregateObservable[TResult] = {
     wrapped.commandOption(name, value)

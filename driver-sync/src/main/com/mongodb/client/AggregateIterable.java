@@ -300,7 +300,7 @@ public interface AggregateIterable<TResult> extends MongoIterable<TResult> {
      * It is encoded via the configured {@link CodecRegistry},
      * which must have a codec for {@link Document} regardless of the type of {@code value}.
      * @return {@code this}.
-     * @since 5.16
+     * @since 5.17
      */
     AggregateIterable<TResult> commandOption(String name, Object value);
 }

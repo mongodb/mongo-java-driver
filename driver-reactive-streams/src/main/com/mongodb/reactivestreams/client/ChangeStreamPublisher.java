@@ -200,7 +200,7 @@ public interface ChangeStreamPublisher<TResult> extends Publisher<ChangeStreamDo
      * It is encoded via the configured {@link CodecRegistry},
      * which must have a codec for {@link Document} regardless of the type of {@code value}.
      * @return {@code this}.
-     * @since 5.16
+     * @since 5.17
      */
     ChangeStreamPublisher<TResult> commandOption(String name, Object value);
 }

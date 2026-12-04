@@ -233,7 +233,7 @@ public class AggregateIterable<T : Any>(private val wrapped: JAggregateIterable<
      * @param value The value of the field specified by `name`. It is encoded via the configured [CodecRegistry], which
      *   must have a codec for [Document] regardless of the type of `value`.
      * @return `this`.
-     * @since 5.16
+     * @since 5.17
      */
     public fun commandOption(name: String, value: Any): AggregateIterable<T> = apply {
         wrapped.commandOption(name, value)
