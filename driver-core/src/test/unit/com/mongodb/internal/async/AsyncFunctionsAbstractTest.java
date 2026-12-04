@@ -744,7 +744,7 @@ abstract class AsyncFunctionsAbstractTest extends AsyncFunctionsLoopTest {
                 (callback) -> {
                     beginAsync().<Integer>thenSupply(c -> {
                         asyncReturns(1, c);
-                    }).onErrorIf(e -> e.getMessage().equals(plainTest(1) ? "unexpected" : "exception-1"), (t, c) -> {
+                    }).onErrorIf(e -> e instanceof Exception && e.getMessage().equals(plainTest(1) ? "unexpected" : "exception-1"), (t, c) -> {
                         asyncReturns(2, c);
                     }).finish(callback);
                 });
@@ -768,7 +768,7 @@ abstract class AsyncFunctionsAbstractTest extends AsyncFunctionsLoopTest {
                 (callback) -> {
                     beginAsync().thenRun(c -> {
                         async(1, c);
-                    }).onErrorIf(e -> e.getMessage().equals(plainTest(1) ? "unexpected" : "exception-1"), (t, c) -> {
+                    }).onErrorIf(e -> e instanceof Exception && e.getMessage().equals(plainTest(1) ? "unexpected" : "exception-1"), (t, c) -> {
                         async(2, c);
                     }).finish(callback);
                 });

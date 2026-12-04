@@ -21,6 +21,8 @@ import java.util.function.Supplier;
 
 import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.internal.async.AsyncRunnable.beginAsync;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Covers try/catch/finally and try-with-resources shapes, including nested
@@ -52,7 +54,7 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                         plain(client);
                         beginAsync().thenRun(c2 -> {
                             async(client, c2);
-                        }).onErrorIf(t -> true, (e, c2) -> {
+                        }).onErrorIf(t -> t instanceof Exception, (e, c2) -> {
                             throw new RuntimeException("wrapped", e);
                         }).thenAlwaysRunAndFinish(() -> {
                             plain(client);
@@ -264,7 +266,7 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                     AsyncSupplier<Integer> s = c -> asyncReturns(9, c);
                     beginAsync().<Integer>thenSupply(c -> {
                         s.getAsync(c);
-                    }).onErrorIf(e -> plainTest(1), (t, c) -> {
+                    }).onErrorIf(e -> e instanceof Exception && plainTest(1), (t, c) -> {
                         asyncReturns(2, c);
                     }).finish(callback);
                 });
@@ -293,7 +295,7 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                         async(1, c);
                     }).thenRun(c -> {
                         async(2, c);
-                    }).onErrorIf(t -> true, (e, c) -> {
+                    }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
                         plain(0);
                         if (plainTest(1)) {
                             c.completeExceptionally(e);
@@ -570,5 +572,29 @@ abstract class AsyncFunctionsTryCatchTest extends AsyncFunctionsVariableFlowTest
                         throw new RuntimeException("translated", t);
                     }).finish(callback);
                 });
+    }
+
+    @Test
+    void testTryCatchExceptionDoesNotCatchError() {
+        // catch (Exception) does not catch an Error: sync and async both propagate it unwrapped
+        AssertionError error = new AssertionError("error");
+        AssertionError syncThrown = assertThrows(AssertionError.class, () -> {
+            try {
+                throw error;
+            } catch (Exception e) {
+                throw new RuntimeException("wrapped", e);
+            }
+        });
+        assertSame(error, syncThrown);
+
+        Throwable[] asyncThrown = new Throwable[1];
+        beginAsync().thenRun(c -> {
+            throw error;
+        }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
+            throw new RuntimeException("wrapped", e);
+        }).finish((v, t) -> {
+            asyncThrown[0] = t;
+        });
+        assertSame(error, asyncThrown[0]);
     }
 }
