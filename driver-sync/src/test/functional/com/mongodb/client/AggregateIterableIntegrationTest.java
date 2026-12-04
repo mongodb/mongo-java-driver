@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class AggregateIterableIntegrationTest {
     protected static final MongoNamespace NAMESPACE = new MongoNamespace(AggregateIterableIntegrationTest.class.getSimpleName(), "test");
+    protected static final String COLLECTION_NAME_FOR_OUT_MERGE = NAMESPACE.getCollectionName() + "OutMerge";
 
     private MongoClient client;
     private MongoCollection<Document> collection;
@@ -56,6 +57,8 @@ public class AggregateIterableIntegrationTest {
                 .build());
         MongoDatabase database = client.getDatabase(NAMESPACE.getDatabaseName());
         database.drop();
+        database.createCollection(NAMESPACE.getCollectionName());
+        database.createCollection(COLLECTION_NAME_FOR_OUT_MERGE);
         collection = database.getCollection(NAMESPACE.getCollectionName());
     }
 
@@ -111,11 +114,11 @@ public class AggregateIterableIntegrationTest {
             switch (this) {
                 case CURSOR_WITH_OUT:
                 case TO_COLLECTION_WITH_OUT: {
-                    return singletonList(out(NAMESPACE.getCollectionName()));
+                    return singletonList(out(COLLECTION_NAME_FOR_OUT_MERGE));
                 }
                 case CURSOR_WITH_MERGE:
                 case TO_COLLECTION_WITH_MERGE: {
-                    return singletonList(merge(NAMESPACE.getCollectionName() + "Merged"));
+                    return singletonList(merge(COLLECTION_NAME_FOR_OUT_MERGE));
                 }
                 default: {
                     return emptyList();
