@@ -67,8 +67,8 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         super(credential, clusterConnectionMode, serverApi);
     }
 
-    public void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
-                             final OperationContext originalOperationContext) {
+    void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
+                      final OperationContext originalOperationContext) {
         SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
         throwIfSaslClientIsNull(saslClient);
         try {
