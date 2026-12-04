@@ -304,8 +304,8 @@ public final class OidcAuthenticator extends SaslAuthenticator {
 
     @HasAsync
     @Override
-    public void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
-                             final OperationContext operationContext) {
+    void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
+                      final OperationContext operationContext) {
         assertFalse(connection.opened());
         authenticationLoop(connection, connectionDescription, operationContext);
     }
