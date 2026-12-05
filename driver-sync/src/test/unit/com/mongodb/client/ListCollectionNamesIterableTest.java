@@ -44,12 +44,17 @@ public final class ListCollectionNamesIterableTest {
                 ListCollectionNamesIterable.class);
     }
 
+    /**
+     * Compares {@linkplain #erasedSignature(Method) erased signatures},
+     * which means it misses discrepancies in the return type, type parameters of the method,
+     * and type arguments of the formal parameter types.
+     */
     public static void assertDeclaredMethodsMatch(
             final Class<?> expectedClass,
             final Set<String> expectedExtraMethods,
             final Set<String> expectedMissingMethods,
             final Class<?> actualClass) {
-        Set<String> expected = declaredMethodSignatures(expectedClass);
+        Set<String> expected = declaredMethodErasedSignatures(expectedClass);
         for (String expectedExtraMethod : expectedExtraMethods) {
             assertFalse(expected.contains(expectedExtraMethod),
                     () -> format("%s declares %s, remove it from expected extra methods", expectedClass, expectedExtraMethod));
@@ -60,17 +65,23 @@ public final class ListCollectionNamesIterableTest {
         }
         expected.addAll(expectedExtraMethods);
         expected.removeAll(expectedMissingMethods);
-        assertEquals(expected, declaredMethodSignatures(actualClass));
+        assertEquals(expected, declaredMethodErasedSignatures(actualClass));
     }
 
-    private static Set<String> declaredMethodSignatures(final Class<?> klass) {
+    private static Set<String> declaredMethodErasedSignatures(final Class<?> klass) {
         return stream(klass.getDeclaredMethods())
-                .map(ListCollectionNamesIterableTest::signature)
+                .map(ListCollectionNamesIterableTest::erasedSignature)
                 // `TreeSet` results in the alphabetic order of signatures in `toString`, improving assertion messages
                 .collect(toCollection(TreeSet::new));
     }
 
-    public static String signature(final Method method) {
+    /**
+     * Returns a {@link String} representation of the
+     * <a href="https://docs.oracle.com/javase/specs/jls/se27/html/jls-4.html#jls-4.6">erasure</a> of the
+     * <a href="https://docs.oracle.com/javase/specs/jls/se27/html/jls-8.html#jls-8.4.2">signature</a>
+     * of the {@code method}. Note that a signature does not include the return type.
+     */
+    public static String erasedSignature(final Method method) {
         return stream(method.getParameterTypes())
                 .map(Class::getTypeName)
                 .collect(joining(", ", method.getName() + "(", ")"));

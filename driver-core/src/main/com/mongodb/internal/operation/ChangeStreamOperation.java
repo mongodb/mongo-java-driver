@@ -44,13 +44,12 @@ import org.bson.codecs.RawBsonDocumentCodec;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.function.Predicate;
 
 import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.assertions.Assertions.notNull;
 import static com.mongodb.client.cursor.TimeoutMode.CURSOR_LIFETIME;
 import static java.util.Arrays.asList;
-import static java.util.Collections.unmodifiableSet;
 
 /**
  * An operation that executes an {@code $changeStream} aggregation.
@@ -59,16 +58,16 @@ import static java.util.Collections.unmodifiableSet;
  */
 public class ChangeStreamOperation<T> implements ReadOperationCursor<T> {
     /**
-     * The names of the fields that must not be passed to {@link #overridingCommandOptions(BsonDocument)}.
-     * These fields are either unconditionally required, or have client logic associated with them.
-     * For example, the {@code comment} field is also passed to {@code getMore} commands.
+     * {@linkplain Predicate#test(Object) Tests} if a field name is forbidden in {@link #overridingCommandOptions(BsonDocument)}.
+     * A forbidden field is either unconditionally required, or has client logic associated with it.
+     * For example, there is client logic that passes the {@code comment} field also to the {@code getMore} commands.
      *
-     * @see AggregateOperation#FORBIDDEN_COMMAND_OPTIONS
+     * @see AggregateOperation#FORBIDDEN_COMMAND_OPTION_NAME
      */
-    // When changing this set, take into account that it affects `AggregateOperation.FORBIDDEN_COMMAND_OPTIONS`,
+    // When changing this predicate, take into account that it affects `AggregateOperation.FORBIDDEN_COMMAND_OPTION_NAME`,
     // and remember to update the documentation of the affected API.
-    public static final Set<String> FORBIDDEN_COMMAND_OPTIONS = unmodifiableSet(new HashSet<>(asList(
-            "aggregate", "pipeline", "maxTimeMS", "cursor", "explain", "comment")));
+    public static final Predicate<String> FORBIDDEN_COMMAND_OPTION_NAME = new HashSet<>(asList(
+            "aggregate", "pipeline", "maxTimeMS", "cursor", "explain", "comment"))::contains;
 
     private static final RawBsonDocumentCodec RAW_BSON_DOCUMENT_CODEC = new RawBsonDocumentCodec();
     private final AggregateOperationImpl<RawBsonDocument> wrapped;

@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
 import static com.mongodb.assertions.Assertions.fail;
 import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.assertions.Assertions.notNull;
-import static com.mongodb.internal.operation.ChangeStreamOperation.FORBIDDEN_COMMAND_OPTIONS;
+import static com.mongodb.internal.operation.ChangeStreamOperation.FORBIDDEN_COMMAND_OPTION_NAME;
 import static java.lang.String.format;
 
 /**
@@ -203,7 +203,7 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
     @Override
     public ChangeStreamIterable<TResult> commandOption(final String name, final Object value) {
         notNull("name", name);
-        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTIONS.contains(name));
+        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTION_NAME.test(name));
         overridingCommandOption(name, notNull("value", value));
         return this;
     }

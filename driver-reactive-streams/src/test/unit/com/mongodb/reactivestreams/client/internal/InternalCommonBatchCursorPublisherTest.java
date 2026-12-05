@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Set;
@@ -43,7 +44,7 @@ import static com.mongodb.client.internal.InternalCommonIterableTest.assertEachA
 import static com.mongodb.client.internal.InternalCommonIterableTest.assertEachApiInterfaceMethodSharedWithAnotherApiInterfaceMustBeInInternalCommonInterface;
 import static com.mongodb.client.internal.InternalCommonIterableTest.assertEachInternalCommonInterfaceMethodMustBeInAtLeastTwoApiInterfaces;
 import static com.mongodb.client.internal.InternalCommonIterableTest.findClasses;
-import static com.mongodb.client.internal.InternalCommonIterableTest.methodSignatures;
+import static com.mongodb.client.internal.InternalCommonIterableTest.methodErasedSignatures;
 import static java.util.Arrays.stream;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toCollection;
@@ -86,22 +87,22 @@ final class InternalCommonBatchCursorPublisherTest {
      *     <li>
      *     it is subinterface of {@link Publisher}, but not {@link Publisher} itself;</li>
      *     <li>
-     *     it has a {@code public} method with the signature of a {@code public} method in {@link BatchCursorPublisher},
-     *     excluding the {@link Publisher} and {@link Object} methods.</li>
+     *     it has a {@code public} method with the {@linkplain ListCollectionNamesIterableTest#erasedSignature(Method) erased signature}
+     *     of a {@code public} method in {@link BatchCursorPublisher}, excluding the {@link Publisher} and {@link Object} methods.</li>
      * </ol>
      */
     @Test
     void relevantApiInterfacesAreListedExplicitly() {
-        Set<String> publisherMethodSignatures = methodSignatures(Publisher.class);
-        Set<String> objectMethodSignatures = methodSignatures(Object.class);
+        Set<String> publisherMethodSignatures = methodErasedSignatures(Publisher.class);
+        Set<String> objectMethodSignatures = methodErasedSignatures(Object.class);
         Set<String> cursorPublisherMarkingMethods = stream(BatchCursorPublisher.class.getMethods())
-                .map(ListCollectionNamesIterableTest::signature)
+                .map(ListCollectionNamesIterableTest::erasedSignature)
                 .filter(signature -> !publisherMethodSignatures.contains(signature) && !objectMethodSignatures.contains(signature))
                 .collect(toCollection(TreeSet::new));
         assertEquals(API_INTERFACES, findClasses(codeSourcePath, IS_PUBLIC_API
                         .and(klass -> klass.isInterface())
                         .and(klass -> Publisher.class.isAssignableFrom(klass))
-                        .and(klass -> methodSignatures(klass).stream().anyMatch(cursorPublisherMarkingMethods::contains))),
+                        .and(klass -> methodErasedSignatures(klass).stream().anyMatch(cursorPublisherMarkingMethods::contains))),
                 "Either the explicit set of relevant interfaces or the code detecting them must be updated");
     }
 

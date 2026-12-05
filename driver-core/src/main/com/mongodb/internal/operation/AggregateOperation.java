@@ -35,14 +35,11 @@ import org.bson.codecs.Decoder;
 import org.bson.conversions.Bson;
 
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Stream;
+import java.util.function.Predicate;
 
 import static com.mongodb.internal.connection.CommandHelper.applyMaxTimeMS;
 import static com.mongodb.internal.operation.ExplainHelper.asExplainCommand;
 import static com.mongodb.internal.operation.ServerVersionHelper.UNKNOWN_WIRE_VERSION;
-import static java.util.Collections.unmodifiableSet;
-import static java.util.stream.Collectors.toSet;
 
 /**
  * An operation that executes an aggregation query.
@@ -51,16 +48,16 @@ import static java.util.stream.Collectors.toSet;
  */
 public class AggregateOperation<T> implements ReadOperationExplainable<T> {
     /**
-     * The names of the fields that must not be passed to {@link #overridingCommandOptions(BsonDocument)}.
-     * These fields are either unconditionally required, or have client logic associated with them.
-     * For example, the {@code collation} field is also passed to the {@code find} command when {@link Aggregates#out(Bson) $out} or
-     * {@link Aggregates#merge(MongoNamespace, MergeOptions) $merge} is used.
+     * {@linkplain Predicate#test(Object) Tests} if a field name is forbidden in {@link #overridingCommandOptions(BsonDocument)}.
+     * A forbidden field is either unconditionally required, or has client logic associated with it.
+     * For example, there is client logic that passes the {@code collation} field also to the {@code find} command
+     * when {@link Aggregates#out(Bson) $out} or {@link Aggregates#merge(MongoNamespace, MergeOptions) $merge} is used.
      *
-     * @see ChangeStreamOperation#FORBIDDEN_COMMAND_OPTIONS
+     * @see ChangeStreamOperation#FORBIDDEN_COMMAND_OPTION_NAME
      */
-    // When changing this set, remember to update the documentation of the affected API.
-    public static final Set<String> FORBIDDEN_COMMAND_OPTIONS = unmodifiableSet(
-            Stream.concat(ChangeStreamOperation.FORBIDDEN_COMMAND_OPTIONS.stream(), Stream.of("collation")).collect(toSet()));
+    // When changing this predicate, remember to update the documentation of the affected API.
+    public static final Predicate<String> FORBIDDEN_COMMAND_OPTION_NAME = ChangeStreamOperation.FORBIDDEN_COMMAND_OPTION_NAME
+            .or(name -> name.equals("collation"));
 
     private final AggregateOperationImpl<T> wrapped;
 

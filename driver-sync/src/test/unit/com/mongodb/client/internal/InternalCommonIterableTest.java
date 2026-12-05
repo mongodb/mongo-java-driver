@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -131,11 +132,16 @@ public final class InternalCommonIterableTest {
         assertEachInternalCommonInterfaceMethodMustBeInAtLeastTwoApiInterfaces(API_INTERFACES, InternalCommonIterable.class);
     }
 
+    /**
+     * Compares {@linkplain ListCollectionNamesIterableTest#erasedSignature(Method) erased signatures},
+     * which means it misses discrepancies in the return type, type parameters of the method,
+     * and type arguments of the formal parameter types.
+     */
     public static void assertEachInternalCommonInterfaceMethodMustBeInAtLeastTwoApiInterfaces(
             final Set<Class<?>> apiInterfaces, final Class<?> internalCommonInterface) {
-        methodSignatures(internalCommonInterface).forEach(method -> {
+        methodErasedSignatures(internalCommonInterface).forEach(method -> {
             Set<Class<?>> apiInterfacesWithMethod = apiInterfaces.stream()
-                    .filter(apiInterface -> methodSignatures(apiInterface).contains(method))
+                    .filter(apiInterface -> methodErasedSignatures(apiInterface).contains(method))
                     .collect(toCollection(() -> new TreeSet<>(comparing(Class::getName))));
             assertTrue(apiInterfacesWithMethod.size() >= 2, () ->
                     format("Method %s is in %d API interfaces %s, remove the method from %s",
@@ -152,13 +158,18 @@ public final class InternalCommonIterableTest {
                 InternalCommonIterable.class);
     }
 
+    /**
+     * Compares {@linkplain ListCollectionNamesIterableTest#erasedSignature(Method) erased signatures},
+     * which means it misses discrepancies in the return type, type parameters of the method,
+     * and type arguments of the formal parameter types.
+     */
     public static void assertEachApiInterfaceMethodSharedWithAnotherApiInterfaceMustBeInInternalCommonInterface(
             final Set<Class<?>> apiInterfaces, final Class<?> internalCommonInterface) {
-        Set<String> expectedMethods = methodSignatures(internalCommonInterface);
+        Set<String> expectedMethods = methodErasedSignatures(internalCommonInterface);
         apiInterfaces.forEach(apiInterface -> {
-            methodSignatures(apiInterface).forEach(method -> {
+            methodErasedSignatures(apiInterface).forEach(method -> {
                 Set<Class<?>> apiInterfacesWithMethod = apiInterfaces.stream()
-                        .filter(maybeSameApiInterface -> methodSignatures(maybeSameApiInterface).contains(method))
+                        .filter(maybeSameApiInterface -> methodErasedSignatures(maybeSameApiInterface).contains(method))
                         .collect(toCollection(() -> new TreeSet<>(comparing(Class::getName))));
                 if (apiInterfacesWithMethod.size() >= 2) {
                     assertTrue(expectedMethods.contains(method), () ->
@@ -197,9 +208,9 @@ public final class InternalCommonIterableTest {
         }
     }
 
-    public static Set<String> methodSignatures(final Class<?> klass) {
+    public static Set<String> methodErasedSignatures(final Class<?> klass) {
         return stream(klass.getMethods())
-                .map(ListCollectionNamesIterableTest::signature)
+                .map(ListCollectionNamesIterableTest::erasedSignature)
                 // `TreeSet` results in the alphabetic order of signatures in `toString`, improving assertion messages
                 .collect(toCollection(TreeSet::new));
     }

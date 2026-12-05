@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit;
 
 import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.assertions.Assertions.notNull;
-import static com.mongodb.internal.operation.AggregateOperation.FORBIDDEN_COMMAND_OPTIONS;
+import static com.mongodb.internal.operation.AggregateOperation.FORBIDDEN_COMMAND_OPTION_NAME;
 import static java.lang.String.format;
 
 class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResult>
@@ -207,7 +207,7 @@ class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResul
     @Override
     public AggregateIterable<TResult> commandOption(final String name, final Object value) {
         notNull("name", name);
-        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTIONS.contains(name));
+        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTION_NAME.test(name));
         overridingCommandOption(name, notNull("value", value));
         return this;
     }
