@@ -20,6 +20,7 @@ import com.mongodb.annotations.NotThreadSafe;
 import com.mongodb.annotations.Sealed;
 import com.mongodb.internal.client.DriverInformation;
 import com.mongodb.internal.connection.ConcreteMongoDriverInformation;
+import com.mongodb.internal.telemetry.TelemetryFeatures;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -90,6 +91,23 @@ public abstract class MongoDriverInformation {
      * @return the driverPlatforms
      */
     public abstract List<String> getDriverPlatforms();
+
+    /**
+     * Registers one feature label of the telemetry POC and returns its handle. A framework calls this method once per label, on the
+     * cold path, and keeps the handle. The framework calls {@link FeatureHandle#used()} at the execution site of the feature, on first
+     * use. The driver's own features register through this same method.
+     * <p>
+     * The method does not change the value object: the label store is process-wide. The returned handle stays usable forever, because
+     * frameworks register lazily, after the handshake.
+     * <p>
+     * POC scope: this method is the entire public label surface of the telemetry POC.
+     *
+     * @param label the label name of the feature
+     * @return the handle of the label
+     */
+    public FeatureHandle register(final String label) {
+        return TelemetryFeatures.register(label);
+    }
 
     /**
      *

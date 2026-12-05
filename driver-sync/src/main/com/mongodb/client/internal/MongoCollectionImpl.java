@@ -69,6 +69,8 @@ import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.telemetry.ApiCounter;
 import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
 import org.bson.Document;
@@ -92,6 +94,9 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
+
+    // Each class holds its own label handle for the same label, registered through the public path. The emitter dedups by label.
+    private static final FeatureHandle CHANGE_STREAMS_FEATURE = MongoDriverInformation.builder().build().register("changeStreams");
     private final MongoNamespace namespace;
     private final Class<TDocument> documentClass;
     private final ReadPreference readPreference;
@@ -414,6 +419,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
                                                                                final List<? extends Bson> pipeline,
                                                                                final Class<TResult> resultClass) {
+        CHANGE_STREAMS_FEATURE.used();
         return new ChangeStreamIterableImpl<>(clientSession, namespace, codecRegistry, readPreference, readConcern, executor,
                 pipeline, resultClass, ChangeStreamLevel.COLLECTION, retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
     }

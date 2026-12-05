@@ -20,17 +20,20 @@ import com.mongodb.internal.thread.DaemonThreadFactory;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The sampler of the telemetry POC. The sampler drains {@link TelemetryStore} on a fixed interval. It writes one JSON line to
- * {@code System.out} when at least one counter is non-zero. The line imitates a delivery channel.
+ * The sampler of the telemetry POC. The sampler drains {@link TelemetryStore} and reads {@link TelemetryFeatures} on a fixed
+ * interval. It writes one JSON line to {@code System.out} when at least one counter is non-zero or at least one label is latched.
+ * The line imitates a delivery channel.
  * <p>
  * The line format is:
- * {@code {"driver":"java","ts":"<iso8601>","intervalMs":<n>,"apiUsage":{"queryBuilders":12,...}}}
+ * {@code {"driver":"java","ts":"<iso8601>","intervalMs":<n>,"features":["gridfs",...],"apiUsage":{"queryBuilders":12,...}}}
+ * The features key is omitted when no label is latched.
  * <p>
  * This class is not part of the public API and may be removed or changed at any time.
  */
@@ -58,25 +61,39 @@ public final class TelemetrySampler implements AutoCloseable {
     }
 
     /**
-     * Drains the store and writes one JSON line. The method omits the line when every counter is zero. The method never throws.
+     * Drains the store, reads the latched labels, and writes one JSON line. The labels ship in every window: delivery is
+     * resend-always. The method omits the line when every counter is zero and no label is latched. The method never throws.
      */
     void sample() {
         try {
+            List<String> features = TelemetryFeatures.latchedLabels();
             Map<String, Long> deltas = TelemetryStore.drain();
-            if (!deltas.isEmpty()) {
-                System.out.println(toJsonLine(deltas));
+            if (!deltas.isEmpty() || !features.isEmpty()) {
+                System.out.println(toJsonLine(features, deltas));
             }
         } catch (final Throwable t) {
             // The sampler must not throw. The scheduled task stops on an uncaught exception.
         }
     }
 
-    String toJsonLine(final Map<String, Long> deltas) {
+    String toJsonLine(final List<String> features, final Map<String, Long> deltas) {
         StringBuilder json = new StringBuilder("{\"driver\":\"java\",\"ts\":\"")
                 .append(Instant.now().truncatedTo(ChronoUnit.SECONDS))
                 .append("\",\"intervalMs\":")
-                .append(intervalMs)
-                .append(",\"apiUsage\":{");
+                .append(intervalMs);
+        if (!features.isEmpty()) {
+            json.append(",\"features\":[");
+            boolean first = true;
+            for (String feature : features) {
+                if (!first) {
+                    json.append(',');
+                }
+                first = false;
+                json.append('"').append(feature).append('"');
+            }
+            json.append(']');
+        }
+        json.append(",\"apiUsage\":{");
         boolean first = true;
         for (Map.Entry<String, Long> entry : deltas.entrySet()) {
             if (!first) {
@@ -89,7 +106,7 @@ public final class TelemetrySampler implements AutoCloseable {
     }
 
     /**
-     * Stops the sampler. The store keeps the counters. The counters wait for the next drain.
+     * Stops the sampler. The store keeps the counters. The counters wait for the next drain. The labels keep their latches.
      */
     @Override
     public void close() {
