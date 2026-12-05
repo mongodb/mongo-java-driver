@@ -35,6 +35,7 @@ import org.bson.BsonRegularExpression;
 import org.bson.BsonString;
 import org.bson.BsonType;
 import org.bson.BsonValue;
+import org.bson.Document;
 import org.bson.codecs.configuration.CodecRegistry;
 import org.bson.conversions.Bson;
 
@@ -88,7 +89,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/eq $eq
      */
     public static <TItem> Bson eq(final String fieldName, @Nullable final TItem value) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new SimpleEncodingFilter<>(fieldName, value);
     }
 
@@ -102,7 +102,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/ne $ne
      */
     public static <TItem> Bson ne(final String fieldName, @Nullable final TItem value) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$ne", fieldName, value);
     }
 
@@ -116,7 +115,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/gt $gt
      */
     public static <TItem> Bson gt(final String fieldName, final TItem value) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$gt", fieldName, value);
     }
 
@@ -130,7 +128,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/lt $lt
      */
     public static <TItem> Bson lt(final String fieldName, final TItem value) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$lt", fieldName, value);
     }
 
@@ -144,7 +141,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/gte $gte
      */
     public static <TItem> Bson gte(final String fieldName, final TItem value) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$gte", fieldName, value);
     }
 
@@ -158,7 +154,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/lte $lte
      */
     public static <TItem> Bson lte(final String fieldName, final TItem value) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$lte", fieldName, value);
     }
 
@@ -187,7 +182,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/in $in
      */
     public static <TItem> Bson in(final String fieldName, final Iterable<TItem> values) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new IterableOperatorFilter<>(fieldName, "$in", values);
     }
 
@@ -216,7 +210,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/nin $nin
      */
     public static <TItem> Bson nin(final String fieldName, final Iterable<TItem> values) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new IterableOperatorFilter<>(fieldName, "$nin", values);
     }
 
@@ -237,7 +230,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/and $and
      */
     public static Bson and(final Iterable<Bson> filters) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new AndFilter(filters);
     }
 
@@ -269,7 +261,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/or $or
      */
     public static Bson or(final Iterable<Bson> filters) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OrNorFilter(OrNorFilter.Operator.OR, filters);
     }
 
@@ -302,7 +293,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/not $not
      */
     public static Bson not(final Bson filter) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new NotFilter(filter);
     }
 
@@ -325,7 +315,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/nor $nor
      */
     public static Bson nor(final Iterable<Bson> filters) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OrNorFilter(OrNorFilter.Operator.NOR, filters);
     }
 
@@ -351,7 +340,6 @@ public final class Filters {
      */
 
     public static Bson exists(final String fieldName, final boolean exists) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$exists", fieldName, BsonBoolean.valueOf(exists));
     }
 
@@ -364,7 +352,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/type $type
      */
     public static Bson type(final String fieldName, final BsonType type) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$type", fieldName, new BsonInt32(type.getValue()));
     }
 
@@ -377,7 +364,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/type $type
      */
     public static Bson type(final String fieldName, final String type) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$type", fieldName, new BsonString(type));
     }
 
@@ -392,7 +378,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/mod $mod
      */
     public static Bson mod(final String fieldName, final long divisor, final long remainder) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$mod", fieldName, new BsonArray(asList(new BsonInt64(divisor), new BsonInt64(remainder))));
     }
 
@@ -419,7 +404,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/regex $regex
      */
     public static Bson regex(final String fieldName, final String pattern, @Nullable final String options) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         notNull("pattern", pattern);
         return new SimpleFilter(fieldName, new BsonRegularExpression(pattern, options));
     }
@@ -433,7 +417,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/regex $regex
      */
     public static Bson regex(final String fieldName, final Pattern pattern) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         notNull("pattern", pattern);
         return new SimpleEncodingFilter<>(fieldName, pattern);
     }
@@ -468,7 +451,6 @@ public final class Filters {
      * @since 3.2
      */
     public static Bson text(final String search, final TextSearchOptions textSearchOptions) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         notNull("search", search);
         notNull("textSearchOptions", textSearchOptions);
         return new TextFilter(search, textSearchOptions);
@@ -482,7 +464,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/where $where
      */
     public static Bson where(final String javaScriptExpression) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         notNull("javaScriptExpression", javaScriptExpression);
         return new BsonDocument("$where", new BsonString(javaScriptExpression));
     }
@@ -498,7 +479,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/expr/ $expr
      */
     public static <TExpression> Bson expr(final TExpression expression) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new SimpleEncodingFilter<>("$expr", expression);
     }
 
@@ -527,7 +507,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/all $all
      */
     public static <TItem> Bson all(final String fieldName, final Iterable<TItem> values) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new IterableOperatorFilter<>(fieldName, "$all", values);
     }
 
@@ -541,10 +520,10 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/elemMatch $elemMatch
      */
     public static Bson elemMatch(final String fieldName, final Bson filter) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new Bson() {
             @Override
             public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                countRawChild(filter);
                 return new BsonDocument(fieldName, new BsonDocument("$elemMatch", filter.toBsonDocument(documentClass, codecRegistry)));
             }
         };
@@ -559,7 +538,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/size $size
      */
     public static Bson size(final String fieldName, final int size) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$size", fieldName, size);
     }
 
@@ -574,7 +552,6 @@ public final class Filters {
      * @since 3.2
      */
     public static Bson bitsAllClear(final String fieldName, final long bitmask) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$bitsAllClear", fieldName, bitmask);
     }
 
@@ -589,7 +566,6 @@ public final class Filters {
      * @since 3.2
      */
     public static Bson bitsAllSet(final String fieldName, final long bitmask) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$bitsAllSet", fieldName, bitmask);
     }
 
@@ -604,7 +580,6 @@ public final class Filters {
      * @since 3.2
      */
     public static Bson bitsAnyClear(final String fieldName, final long bitmask) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$bitsAnyClear", fieldName, bitmask);
     }
 
@@ -619,7 +594,6 @@ public final class Filters {
      * @since 3.2
      */
     public static Bson bitsAnySet(final String fieldName, final long bitmask) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new OperatorFilter<>("$bitsAnySet", fieldName, bitmask);
     }
 
@@ -634,7 +608,6 @@ public final class Filters {
      * @mongodb.server.release 2.4
      */
     public static Bson geoWithin(final String fieldName, final Geometry geometry) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$geoWithin", fieldName, geometry);
     }
 
@@ -649,7 +622,6 @@ public final class Filters {
      * @mongodb.server.release 2.4
      */
     public static Bson geoWithin(final String fieldName, final Bson geometry) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$geoWithin", fieldName, geometry);
     }
 
@@ -670,7 +642,6 @@ public final class Filters {
      */
     public static Bson geoWithinBox(final String fieldName, final double lowerLeftX, final double lowerLeftY, final double upperRightX,
                                     final double upperRightY) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         BsonDocument box = new BsonDocument("$box",
                                                    new BsonArray(asList(new BsonArray(asList(new BsonDouble(lowerLeftX),
                                                            new BsonDouble(lowerLeftY))),
@@ -692,7 +663,6 @@ public final class Filters {
      * @since 3.1
      */
     public static Bson geoWithinPolygon(final String fieldName, final List<List<Double>> points) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         BsonArray pointsArray = new BsonArray(points.size());
         for (List<Double> point : points) {
             pointsArray.add(new BsonArray(asList(new BsonDouble(point.get(0)), new BsonDouble(point.get(1)))));
@@ -716,7 +686,6 @@ public final class Filters {
      * @since 3.1
      */
     public static Bson geoWithinCenter(final String fieldName, final double x, final double y, final double radius) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         BsonDocument center = new BsonDocument("$center",
                                                       new BsonArray(asList(new BsonArray(asList(new BsonDouble(x),
                                                               new BsonDouble(y))),
@@ -739,7 +708,6 @@ public final class Filters {
      * @since 3.1
      */
     public static Bson geoWithinCenterSphere(final String fieldName, final double x, final double y, final double radius) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         BsonDocument centerSphere = new BsonDocument("$centerSphere",
                                                             new BsonArray(asList(new BsonArray(asList(new BsonDouble(x),
                                                                     new BsonDouble(y))),
@@ -758,7 +726,6 @@ public final class Filters {
      * @mongodb.server.release 2.4
      */
     public static Bson geoIntersects(final String fieldName, final Bson geometry) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$geoIntersects", fieldName, geometry);
     }
 
@@ -773,7 +740,6 @@ public final class Filters {
      * @mongodb.server.release 2.4
      */
     public static Bson geoIntersects(final String fieldName, final Geometry geometry) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$geoIntersects", fieldName, geometry);
     }
 
@@ -791,7 +757,6 @@ public final class Filters {
      */
     public static Bson near(final String fieldName, final Point geometry, @Nullable final Double maxDistance,
                             @Nullable final Double minDistance) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$near", fieldName, geometry, maxDistance, minDistance);
     }
 
@@ -809,7 +774,6 @@ public final class Filters {
      */
     public static Bson near(final String fieldName, final Bson geometry, @Nullable final Double maxDistance,
                             @Nullable final Double minDistance) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$near", fieldName, geometry, maxDistance, minDistance);
     }
 
@@ -828,7 +792,6 @@ public final class Filters {
      */
     public static Bson near(final String fieldName, final double x, final double y, @Nullable final Double maxDistance,
                             @Nullable final Double minDistance) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return createNearFilterDocument(fieldName, x, y, maxDistance, minDistance, "$near");
     }
 
@@ -847,7 +810,6 @@ public final class Filters {
      */
     public static Bson nearSphere(final String fieldName, final Point geometry, @Nullable final Double maxDistance,
                                   @Nullable final Double minDistance) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$nearSphere", fieldName, geometry, maxDistance, minDistance);
     }
 
@@ -866,7 +828,6 @@ public final class Filters {
      */
     public static Bson nearSphere(final String fieldName, final Bson geometry, @Nullable final Double maxDistance,
                                   @Nullable final Double minDistance) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new GeometryOperatorFilter<>("$nearSphere", fieldName, geometry, maxDistance, minDistance);
     }
 
@@ -886,7 +847,6 @@ public final class Filters {
      */
     public static Bson nearSphere(final String fieldName, final double x, final double y, @Nullable final Double maxDistance,
                                   @Nullable final Double minDistance) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return createNearFilterDocument(fieldName, x, y, maxDistance, minDistance, "$nearSphere");
     }
 
@@ -900,7 +860,6 @@ public final class Filters {
      * @mongodb.driver.manual reference/operator/query/jsonSchema/ $jsonSchema
      */
     public static Bson jsonSchema(final Bson schema) {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new SimpleEncodingFilter<>("$jsonSchema", schema);
     }
 
@@ -911,7 +870,6 @@ public final class Filters {
      * @since 4.2
      */
     public static Bson empty() {
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
         return new BsonDocument();
     }
 
@@ -926,6 +884,16 @@ public final class Filters {
             nearFilter.append("$minDistance", new BsonDouble(minDistance));
         }
         return new BsonDocument(fieldName, nearFilter);
+    }
+
+    /**
+     * Counts one raw child of a combinator node before the child renders. A combinator does not count itself: the classification
+     * measures the content, not the wrapper. The check is one instanceof pair. The method does not walk the document.
+     */
+    private static void countRawChild(final Bson child) {
+        if (child instanceof Document || child instanceof BsonDocument) {
+            TelemetryStore.increment(ApiCounter.QUERY_RAW);
+        }
     }
 
     private static String operatorFilterToString(final String fieldName, final String operator, final Object value) {
@@ -947,6 +915,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             return new BsonDocument(fieldName, value);
         }
 
@@ -993,6 +962,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
 
             writer.writeStartDocument();
@@ -1051,6 +1021,7 @@ public final class Filters {
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
             BsonArray clauses = new BsonArray();
             for (Bson filter : filters) {
+                countRawChild(filter);
                 clauses.add(filter.toBsonDocument(documentClass, codecRegistry));
             }
 
@@ -1112,6 +1083,7 @@ public final class Filters {
 
             BsonArray filtersArray = new BsonArray();
             for (Bson filter : filters) {
+                countRawChild(filter);
                 filtersArray.add(filter.toBsonDocument(documentClass, codecRegistry));
             }
 
@@ -1165,6 +1137,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
 
             writer.writeStartDocument();
@@ -1229,6 +1202,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
 
             writer.writeStartDocument();
@@ -1283,6 +1257,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            countRawChild(filter);
             BsonDocument filterDocument = filter.toBsonDocument(documentClass, codecRegistry);
             if (filterDocument.size() == 1) {
                 Map.Entry<String, BsonValue> entry = filterDocument.entrySet().iterator().next();
@@ -1369,6 +1344,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
             writer.writeStartDocument();
             writer.writeName(fieldName);
@@ -1449,6 +1425,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonDocument searchDocument = new BsonDocument("$search", new BsonString(search));
 
             String language = textSearchOptions.getLanguage();

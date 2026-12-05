@@ -16,6 +16,8 @@
 
 package com.mongodb.internal.telemetry;
 
+import com.mongodb.MongoClientSettings;
+import com.mongodb.client.model.Filters;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,7 @@ import java.util.concurrent.atomic.LongAdder;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TelemetryStoreTest {
@@ -113,7 +116,8 @@ public class TelemetryStoreTest {
     @Test
     public void aBrokenCounterDoesNotBreakTheInstrumentedCall() {
         TelemetryStore.counters[ApiCounter.QUERY_BUILDERS.ordinal()] = new ThrowingLongAdder();
-        TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
+        // The render is a real instrumented call site. It must succeed with a broken counter.
+        assertNotNull(Filters.eq("x", 1).toBsonDocument(Object.class, MongoClientSettings.getDefaultCodecRegistry()));
         TelemetryStore.increment(ApiCounter.QUERY_RAW);
         Map<String, Long> deltas = TelemetryStore.drain();
         assertEquals(1L, deltas.get("queryRaw"));

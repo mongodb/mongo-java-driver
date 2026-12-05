@@ -16,17 +16,34 @@
 
 package com.mongodb.client.model;
 
+import com.mongodb.MongoClientSettings;
 import com.mongodb.internal.telemetry.TelemetryStore;
+import org.bson.BsonDocument;
+import org.bson.BsonInt32;
+import org.bson.Document;
+import org.bson.codecs.configuration.CodecRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
+import static com.mongodb.client.model.Filters.and;
+import static com.mongodb.client.model.Filters.elemMatch;
+import static com.mongodb.client.model.Filters.eq;
+import static com.mongodb.client.model.Filters.lt;
+import static com.mongodb.client.model.Filters.nor;
+import static com.mongodb.client.model.Filters.not;
+import static com.mongodb.client.model.Filters.or;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
+/**
+ * The render-time classification of the filter nodes. A render counts also outside a query execution. The design accepts this noise.
+ */
 public class FiltersUsageCountersTest {
+
+    private static final CodecRegistry CODEC_REGISTRY = MongoClientSettings.getDefaultCodecRegistry();
 
     @BeforeEach
     @AfterEach
@@ -35,31 +52,47 @@ public class FiltersUsageCountersTest {
     }
 
     @Test
-    public void oneHelperCallCountsOneUse() {
-        assertNotNull(Filters.eq("x", 1));
+    public void aLeafRenderCountsOneQueryBuildersUse() {
+        eq("x", 1).toBsonDocument(Object.class, CODEC_REGISTRY);
         assertEquals(1L, TelemetryStore.drain().get("queryBuilders"));
     }
 
     @Test
-    public void aDelegatingOverloadCountsOneUse() {
-        assertNotNull(Filters.eq(1));
-        assertNotNull(Filters.and(Filters.eq("x", 1)));
-        assertNotNull(Filters.or());
-        assertNotNull(Filters.exists("x"));
-        assertNotNull(Filters.text("search"));
-        assertNotNull(Filters.in("x", 1, 2));
-        assertNotNull(Filters.nin("x", 1, 2));
-        assertNotNull(Filters.all("x", 1, 2));
-        assertNotNull(Filters.regex("x", "pattern"));
-        // 9 delegating calls count 9 uses. The nested eq("x", 1) counts 1 more.
+    public void aCombinatorRenderCountsOnlyItsChildren() {
+        or(eq("x", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
         Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(10L, deltas.get("queryBuilders"));
+        assertEquals(1L, deltas.get("queryBuilders"));
+        assertFalse(deltas.containsKey("queryRaw"));
     }
 
     @Test
-    public void nestedHelperCallsCountEveryUse() {
-        assertNotNull(Filters.and(Filters.eq("x", 1), Filters.lt("y", 3)));
+    public void aBuilderOnlyTreeCountsOncePerNode() {
+        and(eq("x", 1), lt("y", 3)).toBsonDocument(Object.class, CODEC_REGISTRY);
+        assertEquals(2L, TelemetryStore.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void norOfRawDocumentsCountsTwoQueryRawAndNoQueryBuilders() {
+        nor(new Document("a", 1), new BsonDocument("b", new BsonInt32(1))).toBsonDocument(Object.class, CODEC_REGISTRY);
         Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(3L, deltas.get("queryBuilders"));
+        assertEquals(2L, deltas.get("queryRaw"));
+        assertFalse(deltas.containsKey("queryBuilders"));
+    }
+
+    @Test
+    public void aRawChildInsideACombinatorCountsQueryRaw() {
+        and(eq("x", 1), new Document("y", 2)).toBsonDocument(Object.class, CODEC_REGISTRY);
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(1L, deltas.get("queryBuilders"));
+        assertEquals(1L, deltas.get("queryRaw"));
+    }
+
+    @Test
+    public void notAndElemMatchClassifyTheirChildOnly() {
+        not(new Document("a", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
+        elemMatch("arr", eq("x", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(1L, deltas.get("queryBuilders"));
+        assertEquals(1L, deltas.get("queryRaw"));
     }
 }
