@@ -49,3 +49,19 @@ configureMavenPublication {
 
 // Disable the manifest for driver-legacy as its not a valid OSGI package
 configureJarManifest { attributes["-nomanifest"] = true }
+
+// Runs the instrumentation POC demo. One command: ./gradlew :driver-legacy:telemetryPocDemo. Stop
+// it with Ctrl+C.
+// The task forwards mongodb.telemetryPoc system properties, so -Dmongodb.telemetryPoc.enabled=false
+// proves the kill switch.
+val telemetryPocDemo by
+    tasks.registering(JavaExec::class) {
+        description = "Runs the instrumentation POC demo against a local mongod."
+        group = "verification"
+        mainClass.set("com.mongodb.telemetry.InstrumentationPocDemo")
+        classpath = sourceSets.test.get().runtimeClasspath
+        standardInput = System.`in`
+        System.getProperties()
+            .filterKeys { it.toString().startsWith("mongodb.telemetryPoc") }
+            .forEach { key, value -> systemProperty(key.toString(), value) }
+    }

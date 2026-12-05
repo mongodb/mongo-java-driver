@@ -60,8 +60,12 @@ import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperation;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.session.ServerSessionPool;
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 import org.bson.BsonDocument;
 import org.bson.Document;
 import org.bson.UuidRepresentation;
@@ -83,6 +87,9 @@ import static com.mongodb.internal.TimeoutContext.createTimeoutContext;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 final class MongoClusterImpl implements MongoCluster {
+
+    // Each class holds its own label handle for the same label, registered through the public path. The emitter dedups by label.
+    private static final FeatureHandle CHANGE_STREAMS_FEATURE = MongoDriverInformation.builder().build().register("changeStreams");
     @Nullable
     private final AutoEncryptionSettings autoEncryptionSettings;
     private final Cluster cluster;
@@ -398,6 +405,7 @@ final class MongoClusterImpl implements MongoCluster {
 
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
             final List<? extends Bson> pipeline, final Class<TResult> resultClass) {
+        CHANGE_STREAMS_FEATURE.used();
         return new ChangeStreamIterableImpl<>(clientSession, "admin", codecRegistry, readPreference,
                 readConcern, operationExecutor, pipeline, resultClass, ChangeStreamLevel.CLIENT,
                 retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
@@ -407,6 +415,7 @@ final class MongoClusterImpl implements MongoCluster {
             @Nullable final ClientSession clientSession,
             final List<? extends ClientNamespacedWriteModel> clientWriteModels,
             @Nullable final ClientBulkWriteOptions options) {
+        TelemetryStore.increment(ApiCounter.BULK_WRITE_CLIENT);
         isTrue("`autoEncryptionSettings` is null, as bulkWrite does not currently support automatic encryption", autoEncryptionSettings == null);
         return operationExecutor.execute(operations.clientBulkWriteOperation(clientWriteModels, options), readConcern, clientSession);
     }

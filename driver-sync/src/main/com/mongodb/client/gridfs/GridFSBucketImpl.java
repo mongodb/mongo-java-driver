@@ -36,6 +36,8 @@ import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.result.DeleteResult;
 import com.mongodb.client.result.UpdateResult;
 import com.mongodb.internal.TimeoutContext;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
@@ -63,6 +65,9 @@ import static org.bson.codecs.configuration.CodecRegistries.fromRegistries;
 final class GridFSBucketImpl implements GridFSBucket {
     private static final int DEFAULT_CHUNKSIZE_BYTES = 255 * 1024;
     private static final String TIMEOUT_MESSAGE = "GridFS operation exceeded the timeout limit.";
+    // The bucket class holds its own label handle, registered through the public path. No internal telemetry import.
+    private static final FeatureHandle GRIDFS_FEATURE = MongoDriverInformation.builder().build().register("gridfs");
+
     private final String bucketName;
     private final int chunkSizeBytes;
     private final MongoCollection<GridFSFile> filesCollection;
@@ -197,6 +202,7 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     private GridFSUploadStream createGridFSUploadStream(@Nullable final ClientSession clientSession, final BsonValue id,
                                                         final String filename, final GridFSUploadOptions options) {
+        GRIDFS_FEATURE.used();
         Timeout operationTimeout = startTimeout();
         notNull("options", options);
         Integer chunkSizeBytes = options.getChunkSizeBytes();
@@ -327,6 +333,7 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     private GridFSDownloadStream createGridFSDownloadStream(@Nullable final ClientSession clientSession, final GridFSFile gridFSFile,
                                                             @Nullable final Timeout operationTimeout) {
+        GRIDFS_FEATURE.used();
         return new GridFSDownloadStreamImpl(clientSession, gridFSFile, chunksCollection, operationTimeout);
     }
 
@@ -398,11 +405,13 @@ final class GridFSBucketImpl implements GridFSBucket {
     }
 
     private GridFSFindIterable createGridFSFindIterable(@Nullable final ClientSession clientSession, @Nullable final Bson filter) {
+        GRIDFS_FEATURE.used();
         return new GridFSFindIterableImpl(createFindIterable(clientSession, filter, startTimeout()));
     }
 
     private GridFSFindIterable createGridFSFindIterable(@Nullable final ClientSession clientSession, @Nullable final Bson filter,
                                                         @Nullable final Timeout operationTimeout) {
+        GRIDFS_FEATURE.used();
         return new GridFSFindIterableImpl(createFindIterable(clientSession, filter, operationTimeout));
     }
 

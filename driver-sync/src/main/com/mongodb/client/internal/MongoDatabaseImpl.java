@@ -36,6 +36,8 @@ import com.mongodb.internal.client.model.AggregationLevel;
 import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
 import com.mongodb.internal.operation.Operations;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 import org.bson.BsonDocument;
 import org.bson.Document;
 import org.bson.UuidRepresentation;
@@ -55,6 +57,9 @@ import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentati
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class MongoDatabaseImpl implements MongoDatabase {
+
+    // Each class holds its own label handle for the same label, registered through the public path. The emitter dedups by label.
+    private static final FeatureHandle CHANGE_STREAMS_FEATURE = MongoDriverInformation.builder().build().register("changeStreams");
     private final String name;
     private final ReadPreference readPreference;
     private final CodecRegistry codecRegistry;
@@ -405,6 +410,7 @@ public class MongoDatabaseImpl implements MongoDatabase {
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
                                                                                final List<? extends Bson> pipeline,
                                                                                final Class<TResult> resultClass) {
+        CHANGE_STREAMS_FEATURE.used();
         return new ChangeStreamIterableImpl<>(clientSession, name, codecRegistry, readPreference, readConcern, executor,
                 pipeline, resultClass, ChangeStreamLevel.DATABASE, retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
     }

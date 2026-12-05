@@ -54,6 +54,8 @@ import com.mongodb.internal.operation.MixedBulkWriteOperation;
 import com.mongodb.internal.operation.ReadOperationCursor;
 import com.mongodb.internal.operation.RenameCollectionOperation;
 import com.mongodb.internal.operation.WriteOperation;
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
 import org.bson.BsonDocumentReader;
@@ -2018,6 +2020,7 @@ public class DBCollection {
      * @since 2.12
      */
     public BulkWriteOperation initializeOrderedBulkOperation() {
+        TelemetryStore.increment(ApiCounter.BULK_WRITE_LEGACY);
         return new BulkWriteOperation(true, this);
     }
 
@@ -2034,6 +2037,7 @@ public class DBCollection {
      * @mongodb.driver.manual reference/method/db.collection.initializeUnorderedBulkOp/ initializeUnorderedBulkOp()
      */
     public BulkWriteOperation initializeUnorderedBulkOperation() {
+        TelemetryStore.increment(ApiCounter.BULK_WRITE_LEGACY);
         return new BulkWriteOperation(false, this);
     }
 

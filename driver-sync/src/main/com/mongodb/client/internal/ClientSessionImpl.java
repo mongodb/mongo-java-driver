@@ -42,6 +42,8 @@ import com.mongodb.internal.session.ServerSessionPool;
 import com.mongodb.internal.time.ExponentialBackoff;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -58,6 +60,10 @@ import static com.mongodb.internal.TimeoutContext.createMongoTimeoutException;
 import static com.mongodb.internal.thread.InterruptionUtil.interruptAndCreateMongoInterruptedException;
 
 final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSession {
+
+    // The session class holds its own label handles, registered through the public path. No internal telemetry import.
+    private static final FeatureHandle CONV_TXN_FEATURE = MongoDriverInformation.builder().build().register("convTxn");
+    private static final FeatureHandle CORE_TXN_FEATURE = MongoDriverInformation.builder().build().register("coreTxn");
 
     private static final long MAX_RETRY_TIME_LIMIT_MS = 120000;
 
@@ -126,6 +132,7 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
 
     @Override
     public void startTransaction(final TransactionOptions transactionOptions) {
+        CORE_TXN_FEATURE.used();
         startTransaction(transactionOptions, createTimeoutContext(transactionOptions));
     }
 
@@ -274,6 +281,7 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
 
     @Override
     public <T> T withTransaction(final TransactionBody<T> transactionBody, final TransactionOptions options) {
+        CONV_TXN_FEATURE.used();
         notNull("transactionBody", transactionBody);
         TimeoutContext withTransactionTimeoutContext = createTimeoutContext(options);
         boolean timeoutMsConfigured = withTransactionTimeoutContext.hasTimeoutMS();
