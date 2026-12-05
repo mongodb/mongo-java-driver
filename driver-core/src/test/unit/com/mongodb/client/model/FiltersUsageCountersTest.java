@@ -30,11 +30,13 @@ import java.util.Map;
 
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.elemMatch;
+import static com.mongodb.client.model.Filters.empty;
 import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.lt;
 import static com.mongodb.client.model.Filters.nor;
 import static com.mongodb.client.model.Filters.not;
 import static com.mongodb.client.model.Filters.or;
+import static com.mongodb.client.model.Filters.where;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -96,5 +98,22 @@ public class FiltersUsageCountersTest {
         Map<String, Long> deltas = TelemetryStore.drain();
         assertEquals(3L, deltas.get("queryBuilders"));
         assertEquals(1L, deltas.get("queryRaw"));
+    }
+
+    @Test
+    public void whereAndEmptyRenderAsQueryBuilders() {
+        where("this.x == 1").toBsonDocument(Object.class, CODEC_REGISTRY);
+        empty().toBsonDocument(Object.class, CODEC_REGISTRY);
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(2L, deltas.get("queryBuilders"));
+        assertFalse(deltas.containsKey("queryRaw"));
+    }
+
+    @Test
+    public void andOfWhereAndEqCountsThreeQueryBuildersAndNoQueryRaw() {
+        and(where("this.x == 1"), eq("x", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(3L, deltas.get("queryBuilders"));
+        assertFalse(deltas.containsKey("queryRaw"));
     }
 }

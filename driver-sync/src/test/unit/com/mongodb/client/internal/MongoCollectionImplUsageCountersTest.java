@@ -78,9 +78,17 @@ public class MongoCollectionImplUsageCountersTest {
     public void findWithARawRootCountsNothing() {
         collection.find(new Document("x", 1));
         collection.find(new BsonDocument("x", new BsonInt32(1)));
-        collection.find(empty());
-        collection.find(where("this.x == 1"));
         assertTrue(TelemetryStore.drain().isEmpty());
+    }
+
+    @Test
+    public void whereAndEmptyCountAsQueryBuildersOnExecution() {
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(emptyBatchCursor(), emptyBatchCursor()))));
+        assertNull(collection.find(where("this.x == 1")).first());
+        assertNull(collection.find(empty()).first());
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(2L, deltas.get("queryBuilders"));
+        assertFalse(deltas.containsKey("queryRaw"));
     }
 
     @Test

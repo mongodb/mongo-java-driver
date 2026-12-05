@@ -465,7 +465,14 @@ public final class Filters {
      */
     public static Bson where(final String javaScriptExpression) {
         notNull("javaScriptExpression", javaScriptExpression);
-        return new BsonDocument("$where", new BsonString(javaScriptExpression));
+        // The wrapper implements Bson directly, never BsonDocument. The combinator child check never fires for it.
+        return new Bson() {
+            @Override
+            public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
+                return new BsonDocument("$where", new BsonString(javaScriptExpression));
+            }
+        };
     }
 
     /**
@@ -871,7 +878,14 @@ public final class Filters {
      * @since 4.2
      */
     public static Bson empty() {
-        return new BsonDocument();
+        // The wrapper implements Bson directly, never BsonDocument. The combinator child check never fires for it.
+        return new Bson() {
+            @Override
+            public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
+                return new BsonDocument();
+            }
+        };
     }
 
 
