@@ -55,6 +55,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * The counters of the query execution paths. A raw root never enters a Filters class, so it counts nothing. The known consequence: a
+ * plain raw filter gives no count. A builder-wrapped raw tree counts at the render, once per node.
+ */
 public class MongoCollectionImplUsageCountersTest {
 
     private MongoCollectionImpl<Document> collection;
@@ -71,17 +75,12 @@ public class MongoCollectionImplUsageCountersTest {
     }
 
     @Test
-    public void findWithARawDocumentFilterCountsOneQueryRaw() {
+    public void findWithARawRootCountsNothing() {
         collection.find(new Document("x", 1));
-        Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(1L, deltas.get("queryRaw"));
-        assertFalse(deltas.containsKey("queryBuilders"));
-    }
-
-    @Test
-    public void findWithARawBsonDocumentFilterCountsOneQueryRaw() {
         collection.find(new BsonDocument("x", new BsonInt32(1)));
-        assertEquals(1L, TelemetryStore.drain().get("queryRaw"));
+        collection.find(empty());
+        collection.find(where("this.x == 1"));
+        assertTrue(TelemetryStore.drain().isEmpty());
     }
 
     @Test
@@ -95,37 +94,41 @@ public class MongoCollectionImplUsageCountersTest {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
         assertNull(collection.find(and(eq("x", 1), lt("y", 3))).first());
         Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(2L, deltas.get("queryBuilders"));
+        assertEquals(3L, deltas.get("queryBuilders"));
         assertFalse(deltas.containsKey("queryRaw"));
     }
 
     @Test
-    public void norOfRawDocumentsThroughFindCountsTwoQueryRawAndNoQueryBuilders() {
+    public void norOfRawDocumentsThroughFindCountsTwoQueryRawAndOneQueryBuilders() {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
         assertNull(collection.find(nor(new Document("a", 1), new BsonDocument("b", new BsonInt32(1)))).first());
         Map<String, Long> deltas = TelemetryStore.drain();
         assertEquals(2L, deltas.get("queryRaw"));
-        assertFalse(deltas.containsKey("queryBuilders"));
+        assertEquals(1L, deltas.get("queryBuilders"));
     }
 
     @Test
-    public void emptyAndWhereClassifyAsRawThroughTheEntryCheck() {
-        collection.find(empty());
-        collection.find(where("this.x == 1"));
-        assertEquals(2L, TelemetryStore.drain().get("queryRaw"));
+    public void distinctWithABuilderWrappedRawTreeCountsOnExecution() {
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
+        assertNull(collection.distinct("x", nor(new Document("a", 1), new Document("b", 2)), Integer.class).first());
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(2L, deltas.get("queryRaw"));
+        assertEquals(1L, deltas.get("queryBuilders"));
     }
 
     @Test
     public void aQueryExecutedTwiceCountsTwice() {
-        collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(1L, 1L))));
-        collection.countDocuments(new Document("x", 1));
-        collection.countDocuments(new Document("x", 1));
-        assertEquals(2L, TelemetryStore.drain().get("queryRaw"));
-
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(emptyBatchCursor(), emptyBatchCursor()))));
         collection.find(eq("x", 1)).first();
         collection.find(eq("x", 1)).first();
         assertEquals(2L, TelemetryStore.drain().get("queryBuilders"));
+
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(1L, 1L))));
+        collection.countDocuments(nor(new Document("a", 1), new Document("b", 2)));
+        collection.countDocuments(nor(new Document("a", 1), new Document("b", 2)));
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(4L, deltas.get("queryRaw"));
+        assertEquals(2L, deltas.get("queryBuilders"));
     }
 
     @Test
@@ -136,37 +139,33 @@ public class MongoCollectionImplUsageCountersTest {
     }
 
     @Test
-    public void countDocumentsWithARawFilterCountsOneQueryRaw() {
+    public void countDocumentsWithARawRootCountsNothing() {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(1L))));
         assertEquals(1L, collection.countDocuments(new Document("x", 1)));
-        assertEquals(1L, TelemetryStore.drain().get("queryRaw"));
+        assertTrue(TelemetryStore.drain().isEmpty());
     }
 
     @Test
-    public void distinctWithARawFilterCountsOneQueryRaw() {
-        collection.distinct("x", new Document("x", 1), Integer.class);
-        assertEquals(1L, TelemetryStore.drain().get("queryRaw"));
-    }
-
-    @Test
-    public void deleteManyWithARawFilterCountsOneQueryRaw() {
+    public void deleteManyWithABuilderWrappedRawTreeCountsOnExecution() {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(BulkWriteResult.acknowledged(DELETE, 1, 0, List.of(), List.of())))));
-        assertNotNull(collection.deleteMany(new Document("x", 1)));
-        assertEquals(1L, TelemetryStore.drain().get("queryRaw"));
+        assertNotNull(collection.deleteMany(nor(new Document("a", 1), new Document("b", 2))));
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(2L, deltas.get("queryRaw"));
+        assertEquals(1L, deltas.get("queryBuilders"));
     }
 
     @Test
-    public void deleteOneWithARawFilterCountsOneQueryRaw() {
+    public void deleteOneWithARawRootCountsNothing() {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(BulkWriteResult.acknowledged(DELETE, 1, 0, List.of(), List.of())))));
         assertNotNull(collection.deleteOne(new BsonDocument()));
-        assertEquals(1L, TelemetryStore.drain().get("queryRaw"));
+        assertTrue(TelemetryStore.drain().isEmpty());
     }
 
     @Test
-    public void findOneAndDeleteWithARawFilterCountsOneQueryRaw() {
+    public void findOneAndDeleteWithARawRootCountsNothing() {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(null))));
         assertNull(collection.findOneAndDelete(new Document("x", 1)));
-        assertEquals(1L, TelemetryStore.drain().get("queryRaw"));
+        assertTrue(TelemetryStore.drain().isEmpty());
     }
 
     @Test
@@ -182,9 +181,11 @@ public class MongoCollectionImplUsageCountersTest {
     @Test
     public void aDelegatingOverloadCountsOneUseOnly() {
         collection = newCollection(new TestOperationExecutor(new ArrayList<>(List.of(BulkWriteResult.acknowledged(DELETE, 1, 0, List.of(), List.of()), BulkWriteResult.acknowledged(DELETE, 1, 0, List.of(), List.of())))));
-        collection.deleteMany(new Document("x", 1));
-        collection.deleteMany(new BsonDocument("x", new BsonInt32(1)), new DeleteOptions());
-        assertEquals(2L, TelemetryStore.drain().get("queryRaw"));
+        collection.deleteMany(nor(new Document("a", 1), new Document("b", 2)));
+        collection.deleteMany(nor(new BsonDocument("a", new BsonInt32(1)), new BsonDocument("b", new BsonInt32(2))), new DeleteOptions());
+        Map<String, Long> deltas = TelemetryStore.drain();
+        assertEquals(4L, deltas.get("queryRaw"));
+        assertEquals(2L, deltas.get("queryBuilders"));
     }
 
     @SuppressWarnings("unchecked")

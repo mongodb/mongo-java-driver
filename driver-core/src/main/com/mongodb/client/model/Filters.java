@@ -523,6 +523,7 @@ public final class Filters {
         return new Bson() {
             @Override
             public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
                 countRawChild(filter);
                 return new BsonDocument(fieldName, new BsonDocument("$elemMatch", filter.toBsonDocument(documentClass, codecRegistry)));
             }
@@ -887,8 +888,9 @@ public final class Filters {
     }
 
     /**
-     * Counts one raw child of a combinator node before the child renders. A combinator does not count itself: the classification
-     * measures the content, not the wrapper. The check is one instanceof pair. The method does not walk the document.
+     * Counts one raw child of a combinator node before the child renders. A raw child is a {@code Document} or a {@code BsonDocument}.
+     * The check is one instanceof pair. The method does not walk the document. A raw root never enters a {@code Filters} class, so the
+     * counter sees raw nodes inside builder-wrapped trees only.
      */
     private static void countRawChild(final Bson child) {
         if (child instanceof Document || child instanceof BsonDocument) {
@@ -1019,6 +1021,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonArray clauses = new BsonArray();
             for (Bson filter : filters) {
                 countRawChild(filter);
@@ -1079,6 +1082,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             BsonDocument orRenderable = new BsonDocument();
 
             BsonArray filtersArray = new BsonArray();
@@ -1257,6 +1261,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryStore.increment(ApiCounter.QUERY_BUILDERS);
             countRawChild(filter);
             BsonDocument filterDocument = filter.toBsonDocument(documentClass, codecRegistry);
             if (filterDocument.size() == 1) {

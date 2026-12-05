@@ -39,7 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
- * The render-time classification of the filter nodes. A render counts also outside a query execution. The design accepts this noise.
+ * The render-time classification of the filter nodes. Every inner class of Filters counts itself once per render. The combinator loops
+ * classify raw children. A raw root never enters a Filters class and counts nothing. A render outside a query execution counts too. The
+ * design accepts this noise.
  */
 public class FiltersUsageCountersTest {
 
@@ -58,41 +60,41 @@ public class FiltersUsageCountersTest {
     }
 
     @Test
-    public void aCombinatorRenderCountsOnlyItsChildren() {
+    public void aCombinatorRenderCountsItselfAndItsChildren() {
         or(eq("x", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
         Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(1L, deltas.get("queryBuilders"));
+        assertEquals(2L, deltas.get("queryBuilders"));
         assertFalse(deltas.containsKey("queryRaw"));
     }
 
     @Test
     public void aBuilderOnlyTreeCountsOncePerNode() {
         and(eq("x", 1), lt("y", 3)).toBsonDocument(Object.class, CODEC_REGISTRY);
-        assertEquals(2L, TelemetryStore.drain().get("queryBuilders"));
+        assertEquals(3L, TelemetryStore.drain().get("queryBuilders"));
     }
 
     @Test
-    public void norOfRawDocumentsCountsTwoQueryRawAndNoQueryBuilders() {
+    public void norOfRawDocumentsCountsTwoQueryRawAndOneQueryBuilders() {
         nor(new Document("a", 1), new BsonDocument("b", new BsonInt32(1))).toBsonDocument(Object.class, CODEC_REGISTRY);
         Map<String, Long> deltas = TelemetryStore.drain();
         assertEquals(2L, deltas.get("queryRaw"));
-        assertFalse(deltas.containsKey("queryBuilders"));
+        assertEquals(1L, deltas.get("queryBuilders"));
     }
 
     @Test
     public void aRawChildInsideACombinatorCountsQueryRaw() {
         and(eq("x", 1), new Document("y", 2)).toBsonDocument(Object.class, CODEC_REGISTRY);
         Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(1L, deltas.get("queryBuilders"));
+        assertEquals(2L, deltas.get("queryBuilders"));
         assertEquals(1L, deltas.get("queryRaw"));
     }
 
     @Test
-    public void notAndElemMatchClassifyTheirChildOnly() {
+    public void notAndElemMatchCountThemselvesAndClassifyTheirChild() {
         not(new Document("a", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
         elemMatch("arr", eq("x", 1)).toBsonDocument(Object.class, CODEC_REGISTRY);
         Map<String, Long> deltas = TelemetryStore.drain();
-        assertEquals(1L, deltas.get("queryBuilders"));
+        assertEquals(3L, deltas.get("queryBuilders"));
         assertEquals(1L, deltas.get("queryRaw"));
     }
 }
