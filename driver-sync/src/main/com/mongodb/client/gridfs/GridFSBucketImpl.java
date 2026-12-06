@@ -24,6 +24,7 @@ import com.mongodb.ReadPreference;
 import com.mongodb.WriteConcern;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.FindIterable;
+import com.mongodb.client.MongoClient;
 import com.mongodb.client.ListIndexesIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
@@ -36,7 +37,10 @@ import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.result.DeleteResult;
 import com.mongodb.client.result.UpdateResult;
 import com.mongodb.internal.TimeoutContext;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 import com.mongodb.internal.VisibleForTesting;
+import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
@@ -63,6 +67,12 @@ import static org.bson.codecs.configuration.CodecRegistries.fromRegistries;
 final class GridFSBucketImpl implements GridFSBucket {
     private static final int DEFAULT_CHUNKSIZE_BYTES = 255 * 1024;
     private static final String TIMEOUT_MESSAGE = "GridFS operation exceeded the timeout limit.";
+    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
+            .driverName(MongoDriverVersion.NAME)
+            .driverVersion(MongoDriverVersion.VERSION)
+            .build();
+    private static final FeatureHandle GRIDFS_FEATURE = TELEMETRY_INFO.register("gridfs");
+
     private final String bucketName;
     private final int chunkSizeBytes;
     private final MongoCollection<GridFSFile> filesCollection;
@@ -77,9 +87,17 @@ final class GridFSBucketImpl implements GridFSBucket {
         this(notNull("bucketName", bucketName), DEFAULT_CHUNKSIZE_BYTES,
                 getFilesCollection(notNull("database", database), bucketName),
                 getChunksCollection(database, bucketName));
+        MongoClient client = database.getClient();
+        // The spec tests build buckets over databases with no client. The check keeps those constructions safe.
+        if (client != null) {
+            client.appendMetadata(TELEMETRY_INFO);
+        }
     }
 
-    @VisibleForTesting(otherwise = VisibleForTesting.AccessModifier.PRIVATE)
+    /**
+     * The rewrap constructor. The rewrap keeps the collections of the owning client, and the info object of the component is already
+     * attached, so the constructor appends nothing. Tests use it to build a bucket over mock collections.
+     */
     GridFSBucketImpl(final String bucketName, final int chunkSizeBytes, final MongoCollection<GridFSFile> filesCollection,
                      final MongoCollection<BsonDocument> chunksCollection) {
         this.bucketName = notNull("bucketName", bucketName);
@@ -197,6 +215,7 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     private GridFSUploadStream createGridFSUploadStream(@Nullable final ClientSession clientSession, final BsonValue id,
                                                         final String filename, final GridFSUploadOptions options) {
+        GRIDFS_FEATURE.used();
         Timeout operationTimeout = startTimeout();
         notNull("options", options);
         Integer chunkSizeBytes = options.getChunkSizeBytes();
@@ -327,6 +346,7 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     private GridFSDownloadStream createGridFSDownloadStream(@Nullable final ClientSession clientSession, final GridFSFile gridFSFile,
                                                             @Nullable final Timeout operationTimeout) {
+        GRIDFS_FEATURE.used();
         return new GridFSDownloadStreamImpl(clientSession, gridFSFile, chunksCollection, operationTimeout);
     }
 
@@ -398,11 +418,13 @@ final class GridFSBucketImpl implements GridFSBucket {
     }
 
     private GridFSFindIterable createGridFSFindIterable(@Nullable final ClientSession clientSession, @Nullable final Bson filter) {
+        GRIDFS_FEATURE.used();
         return new GridFSFindIterableImpl(createFindIterable(clientSession, filter, startTimeout()));
     }
 
     private GridFSFindIterable createGridFSFindIterable(@Nullable final ClientSession clientSession, @Nullable final Bson filter,
                                                         @Nullable final Timeout operationTimeout) {
+        GRIDFS_FEATURE.used();
         return new GridFSFindIterableImpl(createFindIterable(clientSession, filter, operationTimeout));
     }
 

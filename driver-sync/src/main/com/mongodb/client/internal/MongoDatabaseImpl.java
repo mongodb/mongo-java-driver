@@ -27,6 +27,7 @@ import com.mongodb.client.ChangeStreamIterable;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.ListCollectionNamesIterable;
 import com.mongodb.client.ListCollectionsIterable;
+import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.CreateCollectionOptions;
@@ -35,7 +36,11 @@ import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.client.model.AggregationLevel;
 import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
 import com.mongodb.internal.operation.Operations;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
+import com.mongodb.internal.build.MongoDriverVersion;
 import org.bson.BsonDocument;
 import org.bson.Document;
 import org.bson.UuidRepresentation;
@@ -55,7 +60,18 @@ import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentati
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class MongoDatabaseImpl implements MongoDatabase {
+
+    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
+    // metadata of the using client, once per component instance. The components use only the public API: register, used,
+    // appendMetadata.
+    static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
+            .driverName(MongoDriverVersion.NAME)
+            .driverVersion(MongoDriverVersion.VERSION)
+            .build();
+    static final FeatureHandle CHANGE_STREAMS_FEATURE = TELEMETRY_INFO.register("changeStreams");
     private final String name;
+    @Nullable
+    private final MongoClient client;
     private final ReadPreference readPreference;
     private final CodecRegistry codecRegistry;
     private final WriteConcern writeConcern;
@@ -77,7 +93,7 @@ public class MongoDatabaseImpl implements MongoDatabase {
             @Nullable final Integer maxAdaptiveRetriesSetting,
             final ReadConcern readConcern, final UuidRepresentation uuidRepresentation,
             @Nullable final AutoEncryptionSettings autoEncryptionSettings, final TimeoutSettings timeoutSettings,
-            final OperationExecutor executor) {
+            final OperationExecutor executor, @Nullable final MongoClient client) {
         checkDatabaseNameValidity(name);
         this.name = notNull("name", name);
         this.codecRegistry = notNull("codecRegistry", codecRegistry);
@@ -91,6 +107,12 @@ public class MongoDatabaseImpl implements MongoDatabase {
         this.autoEncryptionSettings = autoEncryptionSettings;
         this.timeoutSettings = timeoutSettings;
         this.executor = notNull("executor", executor);
+        this.client = client;
+        // Registration and attachment happen at construction. appendMetadata does not mean use: the append is idempotent and logs on
+        // change only.
+        if (client != null) {
+            client.appendMetadata(TELEMETRY_INFO);
+        }
         this.operations = new Operations<>(new MongoNamespace(name, "_ignored"), BsonDocument.class, readPreference,
                 codecRegistry, readConcern, writeConcern, retryWrites, retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
     }
@@ -98,6 +120,12 @@ public class MongoDatabaseImpl implements MongoDatabase {
     @Override
     public String getName() {
         return name;
+    }
+
+    @Override
+    @Nullable
+    public MongoClient getClient() {
+        return client;
     }
 
     @Override
@@ -129,32 +157,36 @@ public class MongoDatabaseImpl implements MongoDatabase {
 
     @Override
     public MongoDatabase withCodecRegistry(final CodecRegistry codecRegistry) {
-        return new MongoDatabaseImpl(name, withUuidRepresentation(codecRegistry, uuidRepresentation), readPreference, writeConcern, retryWrites,
-                retryReads, maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor);
+        // The rewrap keeps the store of the current client. The current registry is the wrapper of this database's client.
+        return new MongoDatabaseImpl(name, TelemetryCodecRegistry.forClient(codecRegistry, uuidRepresentation,
+                TelemetryCodecRegistry.storeOf(this.codecRegistry)), readPreference, writeConcern, retryWrites,
+                retryReads, maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor,
+                client);
     }
 
     @Override
     public MongoDatabase withReadPreference(final ReadPreference readPreference) {
         return new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, retryWrites, retryReads,
-                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor);
+                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor, client);
     }
 
     @Override
     public MongoDatabase withWriteConcern(final WriteConcern writeConcern) {
         return new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, retryWrites, retryReads,
-                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor);
+                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor, client);
     }
 
     @Override
     public MongoDatabase withReadConcern(final ReadConcern readConcern) {
         return new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, retryWrites, retryReads,
-                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor);
+                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor,
+                client);
     }
 
     @Override
     public MongoDatabase withTimeout(final long timeout, final TimeUnit timeUnit) {
         return new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, retryWrites, retryReads,
-                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings.withTimeout(timeout, timeUnit), executor);
+                maxAdaptiveRetriesSetting, readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings.withTimeout(timeout, timeUnit), executor, client);
     }
 
     @Override
@@ -405,8 +437,13 @@ public class MongoDatabaseImpl implements MongoDatabase {
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
                                                                                final List<? extends Bson> pipeline,
                                                                                final Class<TResult> resultClass) {
+        latchChangeStreams();
         return new ChangeStreamIterableImpl<>(clientSession, name, codecRegistry, readPreference, readConcern, executor,
                 pipeline, resultClass, ChangeStreamLevel.DATABASE, retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
+    }
+
+    private void latchChangeStreams() {
+        CHANGE_STREAMS_FEATURE.used();
     }
 
     private void executeCreateView(@Nullable final ClientSession clientSession, final String viewName, final String viewOn,

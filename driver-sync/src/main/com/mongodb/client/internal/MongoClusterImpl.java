@@ -34,8 +34,10 @@ import com.mongodb.WriteConcern;
 import com.mongodb.client.ChangeStreamIterable;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.ListDatabasesIterable;
+import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCluster;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.MongoDriverInformation;
 import com.mongodb.client.MongoIterable;
 import com.mongodb.client.SynchronousContextProvider;
 import com.mongodb.client.model.bulk.ClientBulkWriteOptions;
@@ -49,6 +51,7 @@ import com.mongodb.internal.binding.ReadBinding;
 import com.mongodb.internal.binding.ReadWriteBinding;
 import com.mongodb.internal.binding.WriteBinding;
 import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
+import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.internal.connection.Cluster;
 import com.mongodb.internal.connection.OperationContext;
 import com.mongodb.internal.connection.ReadConcernAwareNoOpSessionContext;
@@ -60,8 +63,13 @@ import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperation;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.session.ServerSessionPool;
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
 import org.bson.BsonDocument;
 import org.bson.Document;
 import org.bson.UuidRepresentation;
@@ -83,10 +91,20 @@ import static com.mongodb.internal.TimeoutContext.createTimeoutContext;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 final class MongoClusterImpl implements MongoCluster {
+
+    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
+    // metadata of the using client, once per cluster instance. The components use only the public API: register, used,
+    // appendMetadata.
+    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
+            .driverName(MongoDriverVersion.NAME)
+            .driverVersion(MongoDriverVersion.VERSION)
+            .build();
+    private static final FeatureHandle CHANGE_STREAMS_FEATURE = TELEMETRY_INFO.register("changeStreams");
     @Nullable
     private final AutoEncryptionSettings autoEncryptionSettings;
     private final Cluster cluster;
     private final CodecRegistry codecRegistry;
+    private final TelemetryStore telemetryStore;
     @Nullable
     private final SynchronousContextProvider contextProvider;
     @Nullable
@@ -112,6 +130,7 @@ final class MongoClusterImpl implements MongoCluster {
 
     MongoClusterImpl(
             @Nullable final AutoEncryptionSettings autoEncryptionSettings, final Cluster cluster, final CodecRegistry codecRegistry,
+            final TelemetryStore telemetryStore,
             @Nullable final SynchronousContextProvider contextProvider, @Nullable final Crypt crypt, final Object originator,
             @Nullable final OperationExecutor operationExecutor, final ReadConcern readConcern, final ReadPreference readPreference,
             final boolean retryReads, final boolean retryWrites,
@@ -122,6 +141,7 @@ final class MongoClusterImpl implements MongoCluster {
         this.autoEncryptionSettings = autoEncryptionSettings;
         this.cluster = cluster;
         this.codecRegistry = codecRegistry;
+        this.telemetryStore = telemetryStore;
         this.contextProvider = contextProvider;
         this.crypt = crypt;
         this.originator = originator;
@@ -182,35 +202,37 @@ final class MongoClusterImpl implements MongoCluster {
 
     @Override
     public MongoCluster withCodecRegistry(final CodecRegistry codecRegistry) {
-        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, contextProvider, crypt, originator,
+        return new MongoClusterImpl(autoEncryptionSettings, cluster,
+                TelemetryCodecRegistry.forClient(notNull("codecRegistry", codecRegistry), uuidRepresentation, telemetryStore),
+                telemetryStore, contextProvider, crypt, originator,
                 operationExecutor, readConcern, readPreference, retryReads, retryWrites, maxAdaptiveRetriesSetting, enableOverloadRetargeting,
                 serverApi, serverSessionPool, timeoutSettings, uuidRepresentation, writeConcern, clientExecutor, tracingManager);
     }
 
     @Override
     public MongoCluster withReadPreference(final ReadPreference readPreference) {
-        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, contextProvider, crypt, originator,
+        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, telemetryStore, contextProvider, crypt, originator,
                 operationExecutor, readConcern, readPreference, retryReads, retryWrites, maxAdaptiveRetriesSetting, enableOverloadRetargeting,
                 serverApi, serverSessionPool, timeoutSettings, uuidRepresentation, writeConcern, clientExecutor, tracingManager);
     }
 
     @Override
     public MongoCluster withWriteConcern(final WriteConcern writeConcern) {
-        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, contextProvider, crypt, originator,
+        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, telemetryStore, contextProvider, crypt, originator,
                 operationExecutor, readConcern, readPreference, retryReads, retryWrites, maxAdaptiveRetriesSetting, enableOverloadRetargeting,
                 serverApi, serverSessionPool, timeoutSettings, uuidRepresentation, writeConcern, clientExecutor, tracingManager);
     }
 
     @Override
     public MongoCluster withReadConcern(final ReadConcern readConcern) {
-        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, contextProvider, crypt, originator,
+        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, telemetryStore, contextProvider, crypt, originator,
                 operationExecutor, readConcern, readPreference, retryReads, retryWrites, maxAdaptiveRetriesSetting, enableOverloadRetargeting,
                 serverApi, serverSessionPool, timeoutSettings, uuidRepresentation, writeConcern, clientExecutor, tracingManager);
     }
 
     @Override
     public MongoCluster withTimeout(final long timeout, final TimeUnit timeUnit) {
-        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, contextProvider, crypt, originator,
+        return new MongoClusterImpl(autoEncryptionSettings, cluster, codecRegistry, telemetryStore, contextProvider, crypt, originator,
                 operationExecutor, readConcern, readPreference, retryReads, retryWrites, maxAdaptiveRetriesSetting, enableOverloadRetargeting,
                 serverApi, serverSessionPool, timeoutSettings.withTimeout(timeout, timeUnit), uuidRepresentation, writeConcern, clientExecutor,
                 tracingManager);
@@ -219,7 +241,7 @@ final class MongoClusterImpl implements MongoCluster {
     @Override
     public MongoDatabase getDatabase(final String databaseName) {
         return new MongoDatabaseImpl(databaseName, codecRegistry, readPreference, writeConcern, retryWrites, retryReads, maxAdaptiveRetriesSetting,
-                readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, operationExecutor);
+                readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, operationExecutor, (MongoClient) originator);
     }
 
     public Cluster getCluster() {
@@ -398,6 +420,10 @@ final class MongoClusterImpl implements MongoCluster {
 
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
             final List<? extends Bson> pipeline, final Class<TResult> resultClass) {
+        CHANGE_STREAMS_FEATURE.used();
+        if (originator instanceof MongoClient) {
+            ((MongoClient) originator).appendMetadata(TELEMETRY_INFO);
+        }
         return new ChangeStreamIterableImpl<>(clientSession, "admin", codecRegistry, readPreference,
                 readConcern, operationExecutor, pipeline, resultClass, ChangeStreamLevel.CLIENT,
                 retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
@@ -407,6 +433,7 @@ final class MongoClusterImpl implements MongoCluster {
             @Nullable final ClientSession clientSession,
             final List<? extends ClientNamespacedWriteModel> clientWriteModels,
             @Nullable final ClientBulkWriteOptions options) {
+        telemetryStore.increment(ApiCounter.BULK_WRITE_CLIENT);
         isTrue("`autoEncryptionSettings` is null, as bulkWrite does not currently support automatic encryption", autoEncryptionSettings == null);
         return operationExecutor.execute(operations.clientBulkWriteOperation(clientWriteModels, options), readConcern, clientSession);
     }

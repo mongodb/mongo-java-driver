@@ -147,6 +147,7 @@ class CustomMatchers {
 
 
     static nominallyTheSame(String propertyName ) {
-        propertyName in ['decoder', 'executor']
+        // The telemetry guard is per-instance mutable state, not an attribute of the value.
+        propertyName in ['decoder', 'executor', 'telemetryAppended']
     }
 }

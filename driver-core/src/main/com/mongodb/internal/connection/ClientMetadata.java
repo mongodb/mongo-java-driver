@@ -16,6 +16,7 @@
 
 package com.mongodb.internal.connection;
 
+import com.mongodb.FeatureHandle;
 import com.mongodb.MongoDriverInformation;
 import com.mongodb.annotations.ThreadSafe;
 import com.mongodb.internal.VisibleForTesting;
@@ -37,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.internal.Locks.withLock;
@@ -49,6 +51,10 @@ import static java.nio.file.Paths.get;
  * Represents metadata of the current MongoClient.
  *
  * Metadata is used to identify the client in the server logs and metrics.
+ *
+ * <p>The metadata holds the list of the {@link DriverInformation} entries that contributed to it, captured at construction and on
+ * every {@link #append}. The feature-label handles of the telemetry POC live on the entries. Readers reach the list only through
+ * {@link #readDriverInformationList}, which runs the reader under the read lock.</p>
  *
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
@@ -78,20 +84,66 @@ public class ClientMetadata {
         return withLock(readWriteLock.readLock(), () -> clientMetadataBsonDocument);
     }
 
-    public void append(final MongoDriverInformation mongoDriverInformationToAppend) {
-        withLock(readWriteLock.writeLock(), () -> {
+    /**
+     * Appends the entries of the given driver information. The method adds a new entry when no equal-value entry exists. On a value
+     * collision with a distinct entry, the method replaces the kept entry with a client-owned clone and merges the handles of both
+     * entries onto the clone. The method never mutates a shared entry, so the labels of one client never bleed into another client.
+     *
+     * @param mongoDriverInformationToAppend the driver information to append
+     * @return true when the list changed and the handshake document was rebuilt
+     */
+    public boolean append(final MongoDriverInformation mongoDriverInformationToAppend) {
+        return withLock(readWriteLock.writeLock(), () -> {
+            ConcreteMongoDriverInformation concreteInfo = (ConcreteMongoDriverInformation) mongoDriverInformationToAppend;
             boolean hasAddedNewData = false;
-            for (DriverInformation driverInformation
-                    : ((ConcreteMongoDriverInformation) mongoDriverInformationToAppend).getDriverInformationList()) {
-               if (!driverInformationList.contains(driverInformation)) {
-                   hasAddedNewData = true;
-                   driverInformationList.add(driverInformation);
-               }
+            for (DriverInformation driverInformation : concreteInfo.getDriverInformationList()) {
+                int index = indexOfEqualValue(driverInformation);
+                if (index < 0) {
+                    // The entry is new. The handles ride the entry reference, so they come along with the copy.
+                    hasAddedNewData = true;
+                    driverInformationList.add(driverInformation);
+                } else if (driverInformationList.get(index) != driverInformation) {
+                    // The value semantics stay: one entry per value. The clone is a client-owned copy. The handles of the kept entry
+                    // and of the incoming entry merge onto the clone. The shared entries stay untouched.
+                    DriverInformation kept = driverInformationList.get(index);
+                    DriverInformation clone = new DriverInformation(kept.getDriverName(), kept.getDriverVersion(),
+                            kept.getDriverPlatform());
+                    for (FeatureHandle handle : kept.getTelemetryHandles()) {
+                        clone.addTelemetryHandle(handle);
+                    }
+                    for (FeatureHandle handle : driverInformation.getTelemetryHandles()) {
+                        clone.addTelemetryHandle(handle);
+                    }
+                    driverInformationList.set(index, clone);
+                }
             }
             if (hasAddedNewData) {
                 clientMetadataBsonDocument = createClientMetadataDocument(applicationName, driverInformationList);
             }
+            return hasAddedNewData;
         });
+    }
+
+    private int indexOfEqualValue(final DriverInformation entry) {
+        for (int i = 0; i < driverInformationList.size(); i++) {
+            if (driverInformationList.get(i).equals(entry)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Runs the reader under the read lock, over the live list of the {@link DriverInformation} entries that contributed to this
+     * metadata. The handles of the telemetry POC live on the entries. The reader must not block, must not print, must not call user
+     * code, and must not retain the list.
+     *
+     * @param reader the function to apply to the list
+     * @param <T> the result type of the reader
+     * @return the result of the reader
+     */
+    public <T> T readDriverInformationList(final Function<List<DriverInformation>, T> reader) {
+        return withLock(readWriteLock.readLock(), () -> reader.apply(driverInformationList));
     }
 
     private static BsonDocument createClientMetadataDocument(@Nullable final String applicationName,

@@ -43,6 +43,10 @@ import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
+import com.mongodb.MongoDriverInformation;
+import com.mongodb.internal.build.MongoDriverVersion;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.bson.BsonArray;
 import org.bson.BsonBinary;
 import org.bson.BsonDocument;
@@ -72,6 +76,14 @@ import static org.bson.internal.BsonUtil.mutableDeepCopy;
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class ClientEncryptionImpl implements ClientEncryption {
+    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
+    // metadata of the using client, once per vault instance. The components use only the public API: register, used, appendMetadata.
+    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
+            .driverName(MongoDriverVersion.NAME)
+            .driverVersion(MongoDriverVersion.VERSION)
+            .build();
+    private static final FeatureHandle EXPLICIT_ENCRYPTION_FEATURE = TELEMETRY_INFO.register("csfle");
+
     private final Crypt crypt;
     private final ClientEncryptionSettings options;
     private final MongoClient keyVaultClient;
@@ -88,6 +100,9 @@ public class ClientEncryptionImpl implements ClientEncryption {
         this.options = options;
         MongoNamespace namespace = new MongoNamespace(options.getKeyVaultNamespace());
         this.collection = getVaultCollection(keyVaultClient, options, namespace);
+        // Registration and attachment happen at construction. appendMetadata does not mean use: the append is idempotent and logs on
+        // change only.
+        keyVaultClient.appendMetadata(TELEMETRY_INFO);
     }
 
     private static MongoCollection<BsonDocument> getVaultCollection(final MongoClient keyVaultClient,
@@ -124,12 +139,14 @@ public class ClientEncryptionImpl implements ClientEncryption {
 
     @Override
     public BsonBinary encrypt(final BsonValue value, final EncryptOptions options) {
+        EXPLICIT_ENCRYPTION_FEATURE.used();
         Timeout operationTimeout = startTimeout();
         return crypt.encryptExplicitly(value, options, operationTimeout);
     }
 
     @Override
     public BsonDocument encryptExpression(final Bson expression, final EncryptOptions options) {
+        EXPLICIT_ENCRYPTION_FEATURE.used();
         Timeout operationTimeout = startTimeout();
         return crypt.encryptExpression(expression.toBsonDocument(BsonDocument.class, collection.getCodecRegistry()), options,
                 operationTimeout);

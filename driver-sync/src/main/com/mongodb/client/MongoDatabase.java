@@ -50,6 +50,16 @@ public interface MongoDatabase {
     String getName();
 
     /**
+     * Gets the client that owns this database. The method matches the equivalent accessors of the other drivers: Rust
+     * {@code Database::client()}, Go {@code Database.Client()}, C# {@code IMongoDatabase.Client}, Node {@code db.client}, and Python
+     * {@code database.client}.
+     *
+     * @return the owning client
+     * @since 5.7
+     */
+    MongoClient getClient();
+
+    /**
      * Get the codec registry for the MongoDatabase.
      *
      * @return the {@link org.bson.codecs.configuration.CodecRegistry}

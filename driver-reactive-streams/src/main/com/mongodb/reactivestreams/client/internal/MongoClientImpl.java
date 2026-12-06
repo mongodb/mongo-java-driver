@@ -37,6 +37,8 @@ import com.mongodb.internal.diagnostics.logging.Logger;
 import com.mongodb.internal.diagnostics.logging.Loggers;
 import com.mongodb.internal.observability.micrometer.TracingManager;
 import com.mongodb.internal.session.ServerSessionPool;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.ChangeStreamPublisher;
@@ -78,6 +80,7 @@ public final class MongoClientImpl implements MongoClient {
 
     private final MongoClusterImpl delegate;
     private final AtomicBoolean closed;
+    private final TelemetryStore telemetryStore;
 
     public MongoClientImpl(
             final Cluster cluster,
@@ -114,16 +117,18 @@ public final class MongoClientImpl implements MongoClient {
         OperationExecutor operationExecutor = executor != null ? executor
                 : new OperationExecutorImpl(this, clientSessionHelper, timeoutSettings, (ReactiveContextProvider) contextProvider,
                 tracingManager);
+        this.telemetryStore = TelemetryStore.create();
         MongoOperationPublisher<Document> mongoOperationPublisher = new MongoOperationPublisher<>(Document.class,
-                withUuidRepresentation(settings.getCodecRegistry(),
-                        settings.getUuidRepresentation()),
+                TelemetryCodecRegistry.forClient(settings.getCodecRegistry(),
+                        settings.getUuidRepresentation(), telemetryStore),
                 settings.getReadPreference(),
                 settings.getReadConcern(), settings.getWriteConcern(),
                 settings.getRetryWrites(), settings.getRetryReads(), settings.getMaxAdaptiveRetries(),
                 settings.getUuidRepresentation(),
                 settings.getAutoEncryptionSettings(),
                 timeoutSettings,
-                operationExecutor);
+                operationExecutor,
+                telemetryStore);
 
         this.delegate = new MongoClusterImpl(cluster, crypt, operationExecutor, serverSessionPool, clientSessionHelper,
                 mongoOperationPublisher);
@@ -346,8 +351,11 @@ public final class MongoClientImpl implements MongoClient {
     @Override
     public void appendMetadata(final MongoDriverInformation mongoDriverInformation) {
         ClientMetadata clientMetadata = getCluster().getClientMetadata();
-        clientMetadata.append(mongoDriverInformation);
-        LOGGER.info(format("MongoClient metadata has been updated to %s", clientMetadata.getBsonDocument()));
+        // The log rides the change only. The telemetry components call appendMetadata once per component instance, so the calls are
+        // rare but not once per process.
+        if (clientMetadata.append(mongoDriverInformation)) {
+            LOGGER.info(format("MongoClient metadata has been updated to %s", clientMetadata.getBsonDocument()));
+        }
     }
 
     public AsyncClientExecutor getClientExecutor() {

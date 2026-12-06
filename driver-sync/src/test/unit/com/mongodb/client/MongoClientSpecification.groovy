@@ -85,7 +85,7 @@ class MongoClientSpecification extends Specification {
         where:
         expectedDatabase << new MongoDatabaseImpl('name', withUuidRepresentation(CODEC_REGISTRY, UNSPECIFIED), secondary(),
                 WriteConcern.MAJORITY, true, true, null, ReadConcern.MAJORITY, UNSPECIFIED, null,
-                TIMEOUT_SETTINGS, new TestOperationExecutor([]))
+                TIMEOUT_SETTINGS, new TestOperationExecutor([]), null)
     }
 
     def 'should use ListDatabasesIterableImpl correctly'() {

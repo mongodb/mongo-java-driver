@@ -19,7 +19,9 @@ package com.mongodb;
 import com.mongodb.annotations.NotThreadSafe;
 import com.mongodb.annotations.Sealed;
 import com.mongodb.internal.client.DriverInformation;
+import com.mongodb.internal.client.DriverInformation;
 import com.mongodb.internal.connection.ConcreteMongoDriverInformation;
+import com.mongodb.internal.telemetry.DriverFeatureHandle;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -92,6 +94,35 @@ public abstract class MongoDriverInformation {
     public abstract List<String> getDriverPlatforms();
 
     /**
+     * Registers one feature label of the telemetry POC and returns its handle. A framework calls this method once per label, on the
+     * cold path, and keeps the handle. The framework calls {@link FeatureHandle#used()} at the execution site of the feature, on first
+     * use. The driver's own features register through this same method.
+     * <p>
+     * The method records the handle on this object, once. The object is the report unit. A client that binds this object reports every
+     * latched label of the object, including labels that register later. The returned handle stays usable forever, because frameworks
+     * register lazily, after the handshake.
+     * <p>
+     * POC scope: this method is the entire public label surface of the telemetry POC.
+     *
+     * @param label the label name of the feature
+     * @return the handle of the label
+     */
+    public FeatureHandle register(final String label) {
+        // The cast is unconditional: the class has no accessible constructor, and the builder always produces the concrete type.
+        // The internal implementation records the handle on the last entry of the list. No public method exposes the handles.
+        ConcreteMongoDriverInformation owner = (ConcreteMongoDriverInformation) this;
+        FeatureHandle handle = new DriverFeatureHandle(label);
+        List<DriverInformation> entries = owner.getDriverInformationList();
+        DriverInformation entry = entries.isEmpty() ? null : entries.get(entries.size() - 1);
+        if (entry == null) {
+            entry = new DriverInformation(null, null, null);
+            owner.addEntry(entry);
+        }
+        entry.addTelemetryHandle(handle);
+        return handle;
+    }
+
+    /**
      *
      */
     @NotThreadSafe
@@ -149,7 +180,10 @@ public abstract class MongoDriverInformation {
 
             List<DriverInformation> driverInformationList = new ArrayList<>(mongoDriverInformation.getDriverInformationList());
             driverInformationList.add(driverInformation);
-            return new ConcreteMongoDriverInformation(Collections.unmodifiableList(driverInformationList));
+            // The copy keeps the entry references of the source. A handle that registers on the source after this build rides the
+            // shared entry, so the copy reports it too.
+            ConcreteMongoDriverInformation result = new ConcreteMongoDriverInformation(Collections.unmodifiableList(driverInformationList));
+            return result;
         }
 
         private Builder() {
