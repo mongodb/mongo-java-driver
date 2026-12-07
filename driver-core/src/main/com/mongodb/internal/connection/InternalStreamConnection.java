@@ -709,6 +709,7 @@ public class InternalStreamConnection implements InternalConnection {
         ByteBufferBsonOutput compressedBsonOutput = new ByteBufferBsonOutput(this);
 
         Span tracingSpan = null;
+        AtomicBoolean callbackCompleted = new AtomicBoolean();
         try {
             tracingSpan = operationContext
                     .getTracingManager()
@@ -746,9 +747,9 @@ public class InternalStreamConnection implements InternalConnection {
             }
 
             final Span commandSpan = tracingSpan;
-            SingleResultCallback<T> tracingCallback = commandSpan == null ? callback : (result, t) -> {
+            SingleResultCallback<T> tracingCallback = (result, t) -> {
                 try {
-                    if (t != null) {
+                    if (commandSpan != null && t != null) {
                         if (t instanceof MongoCommandException) {
                             MongodbObservationContext ctx = commandSpan.getMongodbObservationContext();
                             if (ctx != null) {
@@ -758,7 +759,10 @@ public class InternalStreamConnection implements InternalConnection {
                         commandSpan.error(t);
                     }
                 } finally {
-                    commandSpan.end();
+                    callbackCompleted.set(true);
+                    if (commandSpan != null) {
+                        commandSpan.end();
+                    }
                     callback.onResult(result, t);
                 }
             };
@@ -784,6 +788,12 @@ public class InternalStreamConnection implements InternalConnection {
         } catch (Throwable t) {
             bsonOutput.close();
             compressedBsonOutput.close();
+            if (callbackCompleted.get()) {
+                // e.g. a CommandListener or the callback threw after an inline write completion
+                LOGGER.warn("Error after the command completed; the span and callback were already finalized", t);
+                rethrowIfError(t);
+                return;
+            }
             if (tracingSpan != null) {
                 tracingSpan.error(t);
                 tracingSpan.end();

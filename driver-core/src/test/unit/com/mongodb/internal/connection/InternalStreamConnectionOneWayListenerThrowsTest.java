@@ -98,7 +98,8 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
                                 + ", so the span scope leaks on the calling thread"),
                 () -> assertEquals(1, span.endCount.get(),
                         "span must be ended exactly once even if the listener throws: end() was called "
-                                + span.endCount.get() + " time(s), so the span is never exported"));
+                                + span.endCount.get() + " time(s), so the span is never exported"),
+                () -> assertEquals(0, span.errorCount.get(), "the write succeeded, so the span must not be marked failed"));
         connection.close();
     }
 
@@ -142,6 +143,39 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
                         "span must be ended exactly once even if the listener throws: end() was called "
                                 + span.endCount.get() + " time(s) because the tracing callback never ran"
                                 + " (user callback completed: " + callback.isDone() + "), so the span is never exported"),
+                () -> assertEquals(0, span.errorCount.get(), "the write succeeded, so the span must not be marked failed"),
+                () -> assertTrue(callback.isDone(), "the user callback must be completed even if the listener throws"),
+                () -> assertNull(callback.get(0, TimeUnit.SECONDS), "the user callback must be completed successfully"));
+        connection.close();
+    }
+
+    /**
+     * Expected: when the stream completes the write inline (as {@link TestStream} does, and as Netty can when the write
+     * happens on the event loop), the listener error unwinds from the send callback into the {@code catch (Throwable)}
+     * of {@code sendAndReceiveAsyncInternal} after the tracing callback has already run. The span must still be ended
+     * exactly once and not marked failed, the user callback must be completed exactly once and successfully, and the
+     * {@link Error} must reach the caller.
+     */
+    @Test
+    void asyncOneWayCommandWithInlineWriteCompletionEndsSpanOnce() {
+        // TestStream completes writeAsync inline.
+        TestStream stream = new TestStream() {
+        };
+        InternalStreamConnection connection = createOpenConnection(stream, new ThrowingOnSucceededListener());
+        RecordingSpan span = new RecordingSpan();
+        FutureResultCallback<BsonDocument> callback = new FutureResultCallback<>();
+
+        AssertionError thrown = assertThrows(AssertionError.class, () -> connection.sendAndReceiveAsync(
+                createUnacknowledgedInsertCommand(), new BsonDocumentCodec(), createTracedOperationContext(span), callback));
+        assertEquals("listener failed", thrown.getMessage());
+
+        assertAll(
+                () -> assertEquals(span.openScopeCount.get(), span.closeScopeCount.get(),
+                        "scope must be closed even if the listener throws: opened " + span.openScopeCount.get()
+                                + " scope(s) but closed " + span.closeScopeCount.get()),
+                () -> assertEquals(1, span.endCount.get(),
+                        "span must be ended exactly once: end() was called " + span.endCount.get() + " time(s)"),
+                () -> assertEquals(0, span.errorCount.get(), "the write succeeded, so the span must not be marked failed"),
                 () -> assertTrue(callback.isDone(), "the user callback must be completed even if the listener throws"),
                 () -> assertNull(callback.get(0, TimeUnit.SECONDS), "the user callback must be completed successfully"));
         connection.close();
@@ -179,6 +213,7 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
         private final AtomicInteger openScopeCount = new AtomicInteger();
         private final AtomicInteger closeScopeCount = new AtomicInteger();
         private final AtomicInteger endCount = new AtomicInteger();
+        private final AtomicInteger errorCount = new AtomicInteger();
 
         @Override
         public SpanScope openScope() {
@@ -196,6 +231,7 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
 
         @Override
         public void error(final Throwable throwable) {
+            errorCount.incrementAndGet();
         }
 
         @Override
