@@ -70,6 +70,7 @@ import static org.mockito.Mockito.when;
  * tracing cleanup runs in a {@code finally}: on the sync path the scope is closed and the span ended, and on the async
  * path the callback is completed successfully (the write did succeed), which runs the tracing callback that ends the span.
  * The span is not marked as errored, because only the application's listener failed.
+ * The same post-completion guard must not leave the async operation incomplete when ending the span itself throws.
  */
 class InternalStreamConnectionOneWayListenerThrowsTest {
 
@@ -181,6 +182,42 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
         connection.close();
     }
 
+    /**
+     * Expected: when ending the span throws (Micrometer notifies {@code onStop} handlers without protection) while the
+     * write completes inline, the user callback is still completed exactly once and successfully. The exception is then
+     * a post-completion error: the {@code catch (Throwable)} of {@code sendAndReceiveAsyncInternal} logs and swallows it.
+     */
+    @Test
+    void asyncOneWayCommandCompletesCallbackWhenSpanEndThrows() {
+        // TestStream completes writeAsync inline.
+        TestStream stream = new TestStream() {
+        };
+        InternalStreamConnection connection = createOpenConnection(stream, new CommandListener() {
+        });
+        RecordingSpan span = new RecordingSpan() {
+            @Override
+            public void end() {
+                super.end();
+                throw new IllegalStateException("onStop failed");
+            }
+        };
+        FutureResultCallback<BsonDocument> callback = new FutureResultCallback<>();
+
+        connection.sendAndReceiveAsync(createUnacknowledgedInsertCommand(), new BsonDocumentCodec(),
+                createTracedOperationContext(span), callback);
+
+        assertAll(
+                () -> assertTrue(callback.isDone(), "the user callback must be completed even if ending the span throws"),
+                () -> assertNull(callback.get(0, TimeUnit.SECONDS), "the user callback must be completed successfully"),
+                () -> assertEquals(1, span.endCount.get(),
+                        "span must be ended exactly once: end() was called " + span.endCount.get() + " time(s)"),
+                () -> assertEquals(0, span.errorCount.get(), "the write succeeded, so the span must not be marked failed"),
+                () -> assertEquals(span.openScopeCount.get(), span.closeScopeCount.get(),
+                        "scope must be closed: opened " + span.openScopeCount.get()
+                                + " scope(s) but closed " + span.closeScopeCount.get()));
+        connection.close();
+    }
+
     private static CommandMessage createUnacknowledgedInsertCommand() {
         BsonDocument insert = new BsonDocument("insert", new BsonString("coll"))
                 .append("documents", new BsonArray(singletonList(new BsonDocument("_id", new BsonInt32(1)))))
@@ -209,7 +246,7 @@ class InternalStreamConnectionOneWayListenerThrowsTest {
     }
 
     /** A {@link Span} that counts lifecycle calls and exposes a fixed traceparent. */
-    private static final class RecordingSpan implements Span {
+    private static class RecordingSpan implements Span {
         private final AtomicInteger openScopeCount = new AtomicInteger();
         private final AtomicInteger closeScopeCount = new AtomicInteger();
         private final AtomicInteger endCount = new AtomicInteger();

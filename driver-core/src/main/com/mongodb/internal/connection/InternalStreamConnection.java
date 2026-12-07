@@ -759,11 +759,14 @@ public class InternalStreamConnection implements InternalConnection {
                         commandSpan.error(t);
                     }
                 } finally {
-                    callbackCompleted.set(true);
-                    if (commandSpan != null) {
-                        commandSpan.end();
+                    try {
+                        if (commandSpan != null) {
+                            commandSpan.end();
+                        }
+                    } finally {
+                        callbackCompleted.set(true);
+                        callback.onResult(result, t);
                     }
-                    callback.onResult(result, t);
                 }
             };
 
@@ -789,7 +792,8 @@ public class InternalStreamConnection implements InternalConnection {
             bsonOutput.close();
             compressedBsonOutput.close();
             if (callbackCompleted.get()) {
-                // e.g. a CommandListener or the callback threw after an inline write completion
+                // reached after the result was already delivered: the write completed inline and the CommandListener,
+                // the span's end() or the user callback threw afterwards
                 LOGGER.warn("Error after the command completed; the span and callback were already finalized", t);
                 rethrowIfError(t);
                 return;
