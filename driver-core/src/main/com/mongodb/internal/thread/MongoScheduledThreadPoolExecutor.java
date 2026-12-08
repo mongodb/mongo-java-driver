@@ -23,10 +23,11 @@ import java.util.concurrent.ThreadFactory;
 import static com.mongodb.internal.thread.MongoThreadPoolExecutor.propagateTaskFailureToUncaughtExceptionHandler;
 
 /**
+ * This class is not part of the public API and may be removed or changed at any time.
  * See {@link MongoThreadPoolExecutor}.
  */
-final class MongoScheduledThreadPoolExecutor extends ScheduledThreadPoolExecutor {
-    MongoScheduledThreadPoolExecutor(
+public final class MongoScheduledThreadPoolExecutor extends ScheduledThreadPoolExecutor {
+    public MongoScheduledThreadPoolExecutor(
             final int corePoolSize,
             final ThreadFactory threadFactory) {
         super(corePoolSize, threadFactory);
