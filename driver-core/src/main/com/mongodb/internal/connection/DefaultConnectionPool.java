@@ -54,6 +54,7 @@ import com.mongodb.internal.logging.LogMessage;
 import com.mongodb.internal.logging.StructuredLogger;
 import com.mongodb.internal.observability.micrometer.Span;
 import com.mongodb.internal.thread.DaemonThreadFactory;
+import com.mongodb.internal.thread.MongoScheduledThreadPoolExecutor;
 import com.mongodb.internal.time.StartTime;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.NonNull;
@@ -425,6 +426,8 @@ final class DefaultConnectionPool implements ConnectionPool {
      */
     @VisibleForTesting(otherwise = PRIVATE)
     void doMaintenance() {
+        // This function must drop all exceptions so that it can be scheduled again. Most exceptions will be logged, but following are
+        // considered noise that should be ignored entirely.
         Predicate<Exception> silentlyComplete = e ->
                 e instanceof MongoInterruptedException || e instanceof MongoTimeoutException
                         || e instanceof MongoConnectionPoolClearedException || ConcurrentPool.isPoolClosedException(e);
@@ -455,7 +458,6 @@ final class DefaultConnectionPool implements ConnectionPool {
         } catch (Exception e) {
             if (!silentlyComplete.test(e)) {
                 LOGGER.warn("Exception thrown during connection pool background maintenance task", e);
-                throw e;
             }
         }
     }
@@ -1466,7 +1468,7 @@ final class DefaultConnectionPool implements ConnectionPool {
 
         private BackgroundMaintenanceManager() {
             maintainer = settings.getMaintenanceInitialDelay(NANOSECONDS) < Long.MAX_VALUE
-                    ? Executors.newSingleThreadScheduledExecutor(new DaemonThreadFactory("MaintenanceTimer"))
+                    ? new MongoScheduledThreadPoolExecutor(1, new DaemonThreadFactory("MaintenanceTimer"))
                     : null;
             cancellationHandle = null;
             initialStart = true;
