@@ -24,6 +24,7 @@ import static com.mongodb.internal.thread.MongoThreadPoolExecutor.propagateTaskF
 
 /**
  * This class is not part of the public API and may be removed or changed at any time.
+ * <p>
  * See {@link MongoThreadPoolExecutor}.
  */
 public final class MongoScheduledThreadPoolExecutor extends ScheduledThreadPoolExecutor {
