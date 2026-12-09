@@ -72,6 +72,17 @@ public class TelemetrySamplerTest {
     }
 
     @Test
+    public void theApiUsageObjectCarriesMqlBuilders() {
+        Map<String, Long> deltas = new LinkedHashMap<>();
+        deltas.put("queryBuilders", 24L);
+        deltas.put("mqlBuilders", 8L);
+        BsonDocument apiUsage = BsonDocument.parse(TelemetrySamplerDemoBackgroundJob.toJsonLine(2000, List.of(), deltas))
+                .getDocument("apiUsage");
+        assertEquals(24, apiUsage.getNumber("queryBuilders").longValue());
+        assertEquals(8, apiUsage.getNumber("mqlBuilders").longValue());
+    }
+
+    @Test
     public void toJsonLineOmitsTheApiUsageDeltasAndKeepsTheFeatures() {
         BsonDocument parsed = BsonDocument.parse(TelemetrySamplerDemoBackgroundJob.toJsonLine(2000,
                 List.of(new FeatureEntry("convTxn", "spring", "4.3.0"), new FeatureEntry("coreTxn", "spring", "4.3.0")), Map.of()));

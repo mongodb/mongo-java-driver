@@ -40,7 +40,12 @@ public enum ApiCounter {
     /**
      * The user called the collection-level bulk write API.
      */
-    BULK_WRITE_COLLECTION("bulkWriteCollection");
+    BULK_WRITE_COLLECTION("bulkWriteCollection"),
+    /**
+     * The user built an expression with the typed MQL API. Each rendered MQL operator counts once. The same render also counts in
+     * {@code queryBuilders}.
+     */
+    MQL_BUILDERS("mqlBuilders");
     private final String key;
 
     ApiCounter(final String key) {

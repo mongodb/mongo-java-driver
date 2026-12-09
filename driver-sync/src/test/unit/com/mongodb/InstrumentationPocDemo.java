@@ -24,6 +24,7 @@ import com.mongodb.client.model.InsertOneModel;
 import com.mongodb.client.gridfs.GridFSBucket;
 import com.mongodb.client.gridfs.GridFSBuckets;
 import com.mongodb.client.model.bulk.ClientNamespacedWriteModel;
+import com.mongodb.client.model.mql.MqlValues;
 import com.mongodb.client.internal.MongoClientImpl;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.internal.telemetry.TelemetrySamplerDemoBackgroundJob;
@@ -59,7 +60,7 @@ public final class InstrumentationPocDemo {
         String uri = System.getenv().getOrDefault("MONGODB_TELEMETRY_POC_URI", "mongodb://localhost:27017");
         System.out.println("[instrumentation-poc] connected: " + uri + ", interval: "
                 + System.getProperty(TelemetrySamplerDemoBackgroundJob.INTERVAL_PROPERTY) + "ms");
-        System.out.println("[instrumentation-poc] workload: 3 builder, 2 raw, 1 bulk per " + ROUND_MS + "ms; "
+        System.out.println("[instrumentation-poc] workload: 3 builder, 1 MQL, 2 raw, 1 bulk per " + ROUND_MS + "ms; "
                 + "client bulk every 8th round; "
                 + "one convenient transaction per round; core transaction every 4th round; one GridFS upload per round");
 
@@ -110,6 +111,9 @@ public final class InstrumentationPocDemo {
         // 2 raw queries: queryRaw +2 per round.
         collection.find(new Document("round", round)).first();
         collection.find(new BsonDocument("round", new BsonInt32((int) round))).first();
+        // 1 MQL query per round: queryBuilders +4 (one Filters.expr node, three MQL calls), mqlBuilders +3.
+        // The three MQL calls are current(), getInteger and gte. The literal of(0) adds 0.
+        collection.find(Filters.expr(MqlValues.current().getInteger("round").gte(MqlValues.of(0)))).first();
         // 1 collection-level bulk write: bulkWriteCollection +1 per round.
         collection.bulkWrite(List.of(new InsertOneModel<>(new Document("op", "collectionBulk").append("round", round))));
         // 1 client-level bulk write every 8th round: bulkWriteClient +1 per eighth round.

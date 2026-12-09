@@ -24,12 +24,14 @@ import com.mongodb.internal.connection.ClientMetadata;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.internal.telemetry.TelemetrySamplerDemoBackgroundJob;
 import com.mongodb.internal.telemetry.TelemetryStore;
+import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static com.mongodb.client.model.Filters.eq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -84,6 +86,14 @@ public class ReactiveAppendMetadataBindingTest {
         driverInformation.register("late").used();
         assertEquals(List.of("late"), labels(metadataOf(clientA)));
         assertTrue(labels(metadataOf(clientB)).isEmpty());
+    }
+
+    @Test
+    public void aNestedBuilderLandsOnTheOwningReactiveClientStore() {
+        // The raw root renders lazily. The size call unwraps it, so the nested builder renders.
+        new Document("$and", List.of(eq("x", 1))).toBsonDocument(Document.class, clientA.getCodecRegistry()).size();
+        assertEquals(1L, storeA.drain().get("queryBuilders"));
+        assertTrue(storeB.drain().isEmpty());
     }
 
     @Test

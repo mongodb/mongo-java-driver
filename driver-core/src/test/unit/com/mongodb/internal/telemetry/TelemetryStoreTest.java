@@ -67,6 +67,13 @@ public class TelemetryStoreTest {
     }
 
     @Test
+    public void mqlBuildersIsTheLastKeyInRegistryOrder() {
+        ApiCounter[] counters = ApiCounter.values();
+        assertEquals(ApiCounter.MQL_BUILDERS, counters[counters.length - 1]);
+        assertEquals("mqlBuilders", ApiCounter.MQL_BUILDERS.key());
+    }
+
+    @Test
     public void sixteenThreadsGiveTheExactTotalOnDistinctCounters() throws Exception {
         int threads = 16;
         ApiCounter[] counters = ApiCounter.values();

@@ -23,6 +23,7 @@ import org.bson.codecs.configuration.CodecRegistry;
 import java.lang.reflect.Type;
 import java.util.List;
 
+import static org.bson.codecs.configuration.CodecRegistries.fromProviders;
 import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 /**
@@ -32,6 +33,9 @@ import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentati
  * The wrapper is the carrier of the client identity on the render path. A {@code Filters} node receives the registry at render time. The
  * node resolves the store with one type check, in {@link #storeOf}. A registry that is not this wrapper resolves to {@link
  * TelemetryStore#NONE}, and the node counts nothing.
+ * <p>
+ * The client registry has a provider layer. The provider gives the store to the codecs of {@code Bson} and MQL classes, so nested renders
+ * count too.
  * <p>
  * The wrapper adds no codec cache. The delegate keeps its own cache.
  * <p>
@@ -58,7 +62,8 @@ public final class TelemetryCodecRegistry implements CodecRegistry {
      */
     public static CodecRegistry forClient(final CodecRegistry userRegistry, final UuidRepresentation uuidRepresentation,
             final TelemetryStore store) {
-        return new TelemetryCodecRegistry(withUuidRepresentation(userRegistry, uuidRepresentation), store);
+        CodecRegistry withUuid = withUuidRepresentation(userRegistry, uuidRepresentation);
+        return new TelemetryCodecRegistry(fromProviders(new TelemetryCodecProvider(withUuid, store)), store);
     }
 
     /**

@@ -21,9 +21,20 @@ import com.mongodb.MongoNamespace;
 import com.mongodb.ReadConcern;
 import com.mongodb.ReadPreference;
 import com.mongodb.bulk.BulkWriteResult;
+import com.mongodb.client.model.Aggregates;
+import com.mongodb.client.model.DeleteManyModel;
 import com.mongodb.client.model.DeleteOptions;
+import com.mongodb.client.model.Field;
+import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.InsertOneModel;
+import com.mongodb.client.model.Updates;
+import com.mongodb.client.model.mql.MqlValues;
+import com.mongodb.internal.bulk.DeleteRequest;
+import com.mongodb.internal.bulk.WriteRequest;
+import com.mongodb.internal.operation.AggregateOperation;
 import com.mongodb.internal.operation.BatchCursor;
+import com.mongodb.internal.operation.FindOperation;
+import com.mongodb.internal.operation.MixedBulkWriteOperation;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.internal.telemetry.TelemetryStore;
 import org.bson.BsonDocument;
@@ -49,6 +60,7 @@ import static com.mongodb.client.model.Filters.lt;
 import static com.mongodb.client.model.Filters.nor;
 import static com.mongodb.client.model.Filters.where;
 import static com.mongodb.internal.bulk.WriteRequest.Type.DELETE;
+import static com.mongodb.internal.bulk.WriteRequest.Type.UPDATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -111,6 +123,32 @@ public class MongoCollectionImplUsageCountersTest {
         Map<String, Long> deltas = store.drain();
         assertEquals(3L, deltas.get("queryBuilders"));
         assertFalse(deltas.containsKey("queryRaw"));
+    }
+
+    @Test
+    public void aBuilderFilterNestedInsideARawDocumentRoot() {
+        // Control A: a builder root. The render walk visits each Filters node with the client store, so the counts land.
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
+        assertNull(collection.find(and(eq("a", 1), lt("b", 2))).first());
+        System.out.println("[usage-counters] control A (builder root): store=" + store.drain() + ", expected queryBuilders=3");
+
+        // Control B: a raw root. The known consequence: the root never enters a Filters class, so nothing counts.
+        store.drain();
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
+        assertNull(collection.find(new Document("a", 1)).first());
+        System.out.println("[usage-counters] control B (raw root): store=" + store.drain() + ", expected empty");
+
+        // The case in question: a raw Document root with builder filters nested inside. The DESIRED behavior is queryBuilders=2:
+        // the two nested Filters nodes render through the DocumentCodec of the root. The codec provider gives every Bson codec the
+        // client store, so the nested renders count on the client.
+        TestOperationExecutor nestedExecutor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(nestedExecutor);
+        assertNull(collection.find(new Document("$and", List.of(eq("a", 1), lt("b", 2)))).first());
+        // The raw root renders lazily, when the wrapper unwraps. The mock executor never encodes the command, so the test unwraps it.
+        unwrapFilter(nestedExecutor);
+        Map<String, Long> nestedDeltas = store.drain();
+        System.out.println("[usage-counters] case 3 (raw root, builder children): store=" + nestedDeltas + ", DESIRED queryBuilders=2");
+        assertEquals(Map.of("queryBuilders", 2L), nestedDeltas);
     }
 
     @Test
@@ -201,6 +239,157 @@ public class MongoCollectionImplUsageCountersTest {
         Map<String, Long> deltas = store.drain();
         assertEquals(4L, deltas.get("queryRaw"));
         assertEquals(2L, deltas.get("queryBuilders"));
+    }
+
+    @Test
+    public void aRawNestedValueWithoutBuildersCountsNothing() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("a", new Document("$in", List.of(1, 2)))).first());
+        unwrapFilter(executor);
+        assertTrue(store.drain().isEmpty());
+    }
+
+    @Test
+    public void aBuilderInsideARawOrBranchCountsOnce() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("$or", List.of(new Document("x", 1), eq("y", 2)))).first());
+        unwrapFilter(executor);
+        Map<String, Long> deltas = store.drain();
+        assertEquals(1L, deltas.get("queryBuilders"));
+        assertFalse(deltas.containsKey("queryRaw"));
+    }
+
+    @Test
+    public void aCombinatorInsideARawRootCountsEachNode() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("$and", List.of(and(eq("a", 1), lt("b", 2))))).first());
+        unwrapFilter(executor);
+        assertEquals(3L, store.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aNorWithARawChildInsideARawRootCountsBothKinds() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("$and", List.of(nor(new Document("a", 1), eq("b", 2))))).first());
+        unwrapFilter(executor);
+        Map<String, Long> deltas = store.drain();
+        assertEquals(2L, deltas.get("queryBuilders"));
+        assertEquals(1L, deltas.get("queryRaw"));
+    }
+
+    @Test
+    public void aBuilderInsideARawOrInsideARawAndCountsOnce() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("$and", List.of(new Document("$or", List.of(eq("a", 1)))))).first());
+        unwrapFilter(executor);
+        assertEquals(1L, store.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aBuilderInsideARawUpdateFilterCountsOnExecution() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(List.of(
+                BulkWriteResult.acknowledged(UPDATE, 1, 1, List.of(), List.of()))));
+        collection = newCollection(executor);
+        assertNotNull(collection.updateOne(new Document("x", 1), Updates.pull("arr", eq("k", 1))));
+        assertEquals(1L, store.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aBuilderInsideARawAggregateMatchStageCountsOnExecution() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.aggregate(List.of(new Document("$match", eq("a", 1)))).first());
+        unwrapPipeline(executor);
+        assertEquals(1L, store.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aBuilderStageInAnAggregatePipelineCountsOnceOnExecution() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.aggregate(List.of(Aggregates.match(eq("a", 1)))).first());
+        unwrapPipeline(executor);
+        assertEquals(1L, store.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aRawBulkWriteDeleteFilterWithABuilderChildCountsOnExecution() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(List.of(
+                BulkWriteResult.acknowledged(DELETE, 1, 0, List.of(), List.of()))));
+        collection = newCollection(executor);
+        assertNotNull(collection.bulkWrite(List.of(new DeleteManyModel<>(new Document("$and", List.of(eq("a", 1)))))));
+        unwrapWriteRequests(executor);
+        Map<String, Long> deltas = store.drain();
+        assertEquals(1L, deltas.get("queryBuilders"));
+        assertEquals(1L, deltas.get("bulkWriteCollection"));
+    }
+
+    @Test
+    public void aRawRootWithABuilderChildCountsOnEachExecution() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(List.of(emptyBatchCursor(), emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("$and", List.of(new Document("$or", List.of(eq("a", 1)))))).first());
+        unwrapFilter(executor);
+        assertNull(collection.find(new Document("$and", List.of(new Document("$or", List.of(eq("a", 1)))))).first());
+        unwrapFilter(executor);
+        assertEquals(2L, store.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void findWithAnMqlExprCountsOnExecution() {
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
+        assertNull(collection.find(Filters.expr(MqlValues.current().getInteger("a").add(MqlValues.of(1))
+                .gte(MqlValues.of(5)))).first());
+        Map<String, Long> deltas = store.drain();
+        assertEquals(5L, deltas.get("queryBuilders"));
+        assertEquals(4L, deltas.get("mqlBuilders"));
+    }
+
+    @Test
+    public void aggregateWithMqlStagesCountsOnExecution() {
+        collection = newCollection(new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor()))));
+        assertNull(collection.aggregate(List.of(
+                Aggregates.match(Filters.expr(MqlValues.current().getInteger("a").gte(MqlValues.of(5)))),
+                Aggregates.addFields(new Field<>("y", MqlValues.current().getInteger("a").add(MqlValues.of(1))
+                        .gte(MqlValues.of(5)))))).first());
+        Map<String, Long> deltas = store.drain();
+        // Trace: the match stage has a Filters node and E2 (3 calls). The addFields stage has E3 (4 calls). One render gives 8 and 7.
+        // The last stage renders twice (AggregateIterableImpl, getLastPipelineStage), which adds its 4 calls again. That is a known defect.
+        assertEquals(8L, deltas.get("queryBuilders"));
+        assertEquals(7L, deltas.get("mqlBuilders"));
+    }
+
+    @Test
+    public void aRawRootWithMqlCountsAfterTheUnwrap() {
+        TestOperationExecutor executor = new TestOperationExecutor(new ArrayList<>(Collections.singletonList(emptyBatchCursor())));
+        collection = newCollection(executor);
+        assertNull(collection.find(new Document("$expr", MqlValues.current().getInteger("a").gte(MqlValues.of(5)))).first());
+        unwrapFilter(executor);
+        Map<String, Long> deltas = store.drain();
+        assertEquals(3L, deltas.get("queryBuilders"));
+        assertEquals(3L, deltas.get("mqlBuilders"));
+    }
+
+    // The raw root renders lazily, when the wrapper unwraps. The mock executor never encodes the command, so the tests unwrap it.
+    private static void unwrapFilter(final TestOperationExecutor executor) {
+        ((FindOperation<?>) executor.getReadOperation()).getFilter().size();
+    }
+
+    private static void unwrapPipeline(final TestOperationExecutor executor) {
+        for (BsonDocument stage : ((AggregateOperation<?>) executor.getReadOperation()).getPipeline()) {
+            stage.size();
+        }
+    }
+
+    private static void unwrapWriteRequests(final TestOperationExecutor executor) {
+        for (WriteRequest request : ((MixedBulkWriteOperation) executor.getWriteOperation()).getWriteRequests()) {
+            ((DeleteRequest) request).getFilter().size();
+        }
     }
 
     @SuppressWarnings("unchecked")

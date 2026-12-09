@@ -20,12 +20,16 @@ import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoDriverInformation;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.mql.MqlValues;
 import com.mongodb.internal.connection.ClientMetadata;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.internal.telemetry.TelemetrySamplerDemoBackgroundJob;
 import com.mongodb.internal.telemetry.TelemetryStore;
 import org.bson.Document;
+import org.bson.codecs.StringCodec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +41,8 @@ import java.util.stream.Collectors;
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.lt;
+import static org.bson.codecs.configuration.CodecRegistries.fromCodecs;
+import static org.bson.codecs.configuration.CodecRegistries.fromRegistries;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -113,6 +119,68 @@ public class PerClientAttributionCountersTest {
         MongoDatabase database = clientA.getDatabase("db").withCodecRegistry(MongoClientSettings.getDefaultCodecRegistry());
         eq("x", 1).toBsonDocument(Document.class, database.getCodecRegistry());
         assertEquals(1L, storeA.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aNestedBuilderLandsOnTheRenderingClientOnly() {
+        // The raw root renders lazily. The size call unwraps it, so the nested builders render.
+        new Document("$and", List.of(eq("x", 1))).toBsonDocument(Document.class, clientA.getCodecRegistry()).size();
+        new Document("$or", List.of(eq("y", 1), eq("z", 1))).toBsonDocument(Document.class, clientB.getCodecRegistry()).size();
+        assertEquals(1L, storeA.drain().get("queryBuilders"));
+        assertEquals(2L, storeB.drain().get("queryBuilders"));
+
+        new Document("$and", List.of(eq("x", 1), eq("y", 1))).toBsonDocument(Document.class, clientA.getCodecRegistry()).size();
+        new Document("$or", List.of(eq("z", 1))).toBsonDocument(Document.class, clientB.getCodecRegistry()).size();
+        assertEquals(2L, storeA.drain().get("queryBuilders"));
+        assertEquals(1L, storeB.drain().get("queryBuilders"));
+    }
+
+    @Test
+    public void aCrossClientRegistryReuseKeepsTheOuterClientOnTheNestedPath() {
+        MongoDatabase databaseOfBWithRegistryOfA = clientB.getDatabase("db").withCodecRegistry(clientA.getCodecRegistry());
+        new Document("$and", List.of(eq("x", 1))).toBsonDocument(Document.class, databaseOfBWithRegistryOfA.getCodecRegistry()).size();
+        assertEquals(1L, storeB.drain().get("queryBuilders"));
+        assertTrue(storeA.drain().isEmpty());
+    }
+
+    @Test
+    public void aCollectionLevelRewrapKeepsTheOwningStoreOnTheNestedPath() {
+        MongoCollection<Document> collection = clientA.getDatabase("db").getCollection("coll")
+                .withCodecRegistry(fromRegistries(fromCodecs(new StringCodec()), MongoClientSettings.getDefaultCodecRegistry()));
+        new Document("$and", List.of(eq("x", 1))).toBsonDocument(Document.class, collection.getCodecRegistry()).size();
+        assertEquals(1L, storeA.drain().get("queryBuilders"));
+        assertTrue(storeB.drain().isEmpty());
+    }
+
+    @Test
+    public void mqlLandsOnTheRenderingClientOnly() {
+        Filters.expr(MqlValues.current().getInteger("a").gte(MqlValues.of(5))).toBsonDocument(Document.class, clientA.getCodecRegistry());
+        Filters.expr(MqlValues.current().getInteger("a").add(MqlValues.of(1)).gte(MqlValues.of(5)))
+                .toBsonDocument(Document.class, clientB.getCodecRegistry());
+        assertEquals(3L, storeA.drain().get("mqlBuilders"));
+        assertEquals(4L, storeB.drain().get("mqlBuilders"));
+
+        Filters.expr(MqlValues.current().getInteger("a").add(MqlValues.of(1)).gte(MqlValues.of(5)))
+                .toBsonDocument(Document.class, clientA.getCodecRegistry());
+        Filters.expr(MqlValues.current().getInteger("a").gte(MqlValues.of(5))).toBsonDocument(Document.class, clientB.getCodecRegistry());
+        assertEquals(4L, storeA.drain().get("mqlBuilders"));
+        assertEquals(3L, storeB.drain().get("mqlBuilders"));
+    }
+
+    @Test
+    public void mqlThroughACrossClientRegistryReuseLandsOnTheOuterClient() {
+        MongoDatabase databaseOfBWithRegistryOfA = clientB.getDatabase("db").withCodecRegistry(clientA.getCodecRegistry());
+        Filters.expr(MqlValues.current().getInteger("a").gte(MqlValues.of(5)))
+                .toBsonDocument(Document.class, databaseOfBWithRegistryOfA.getCodecRegistry());
+        assertEquals(3L, storeB.drain().get("mqlBuilders"));
+        assertTrue(storeA.drain().isEmpty());
+    }
+
+    @Test
+    public void aNestedRenderThroughTheDefaultRegistryCountsNothing() {
+        new Document("$and", List.of(eq("x", 1))).toBsonDocument(Document.class, MongoClientSettings.getDefaultCodecRegistry()).size();
+        assertTrue(storeA.drain().isEmpty());
+        assertTrue(storeB.drain().isEmpty());
     }
 
     @Test

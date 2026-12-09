@@ -87,6 +87,20 @@ public class TelemetryStore {
     }
 
     /**
+     * Reports a count of API uses. The method never throws. A broken counter cannot break the instrumented API.
+     *
+     * @param counter the counter to add to
+     * @param delta the number of uses to add
+     */
+    public void add(final ApiCounter counter, final long delta) {
+        try {
+            counters[counter.ordinal()].add(delta);
+        } catch (final Throwable t) {
+            // A broken counter must not break the instrumented API. Do not propagate the failure.
+        }
+    }
+
+    /**
      * Reads every counter and resets it. The result holds the delta since the previous drain. The result omits a counter with delta
      * zero. An interval with no use gives an empty result.
      *
@@ -121,6 +135,11 @@ public class TelemetryStore {
 
         @Override
         public void increment(final ApiCounter counter) {
+            // The no-op store counts nothing.
+        }
+
+        @Override
+        public void add(final ApiCounter counter, final long delta) {
             // The no-op store counts nothing.
         }
 
