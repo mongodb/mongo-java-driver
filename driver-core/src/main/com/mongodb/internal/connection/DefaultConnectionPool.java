@@ -426,7 +426,7 @@ final class DefaultConnectionPool implements ConnectionPool {
      */
     @VisibleForTesting(otherwise = PRIVATE)
     void doMaintenance() {
-        // This function must drop all exceptions so that it can be scheduled again. Most exceptions will belogged, but following are
+        // This function must drop all exceptions so that it can be scheduled again. Most exceptions will be logged, but following are
         // considered noise that should be ignored entirely.
         Predicate<Exception> silentlyComplete = e ->
                 e instanceof MongoInterruptedException || e instanceof MongoTimeoutException
