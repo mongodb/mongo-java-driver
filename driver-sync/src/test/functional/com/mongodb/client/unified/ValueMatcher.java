@@ -79,6 +79,10 @@ final class ValueMatcher {
                     case "$$matchAsRoot":
                         expected = expectedDocument.getDocument("$$matchAsRoot");
                         break;
+                    case "$$gte":
+                        assertNotNull(context.getMessage("Actual value must be present"), actual);
+                        assertGreaterThanOrEqual(expectedDocument.getNumber("$$gte"), actual);
+                        return;
                     default:
                         throw new UnsupportedOperationException("Unsupported special operator: " + expectedDocument.getFirstKey());
                 }
@@ -128,6 +132,10 @@ final class ValueMatcher {
                                 value = value.asDocument().getNumber("$$lte");
                                 assertTrue(actualValue.asNumber().longValue() <= value.asNumber().longValue());
                                 return;
+                            case "$$gte":
+                                assertNotNull(context.getMessage("Actual document must contain key " + key), actualValue);
+                                assertGreaterThanOrEqual(value.asDocument().getNumber("$$gte"), actualValue);
+                                return;
                             default:
                                 throw new UnsupportedOperationException("Unsupported special operator: " + value.asDocument().getFirstKey());
                         }
@@ -155,6 +163,11 @@ final class ValueMatcher {
         } finally {
             context.pop();
         }
+    }
+
+    private void assertGreaterThanOrEqual(final BsonValue expected, final BsonValue actual) {
+        assertTrue(context.getMessage("Expected actual value " + actual + " to be >= " + expected),
+                actual.asNumber().doubleValue() >= expected.asNumber().doubleValue());
     }
 
     private void assertExpectedType(final BsonValue actualValue, final BsonValue expectedTypes) {
