@@ -166,8 +166,16 @@ final class ValueMatcher {
     }
 
     private void assertGreaterThanOrEqual(final BsonValue expected, final BsonValue actual) {
-        assertTrue(context.getMessage("Expected actual value " + actual + " to be >= " + expected),
-                actual.asNumber().doubleValue() >= expected.asNumber().doubleValue());
+        assertTrue(context.getMessage("Expected a number but was " + asTypeString(actual.getBsonType())), actual.isNumber());
+        // integers compare as longs, which keeps int64 precision; doubles keep the comparison flexible, as the spec requires
+        boolean greaterThanOrEqual = isInteger(actual) && isInteger(expected)
+                ? actual.asNumber().longValue() >= expected.asNumber().longValue()
+                : actual.asNumber().doubleValue() >= expected.asNumber().doubleValue();
+        assertTrue(context.getMessage("Expected actual value " + actual + " to be >= " + expected), greaterThanOrEqual);
+    }
+
+    private static boolean isInteger(final BsonValue value) {
+        return value.isInt32() || value.isInt64();
     }
 
     private void assertExpectedType(final BsonValue actualValue, final BsonValue expectedTypes) {

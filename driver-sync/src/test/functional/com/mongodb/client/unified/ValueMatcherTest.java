@@ -21,6 +21,7 @@ import org.bson.BsonDocument;
 import org.bson.BsonDouble;
 import org.bson.BsonInt32;
 import org.bson.BsonInt64;
+import org.bson.BsonString;
 import org.junit.jupiter.api.Test;
 
 import static java.util.Collections.singletonList;
@@ -44,5 +45,19 @@ class ValueMatcherTest {
         assertDoesNotThrow(() -> valueMatcher.assertValuesMatch(expected, new BsonArray(singletonList(new BsonInt32(3)))));
         assertThrows(AssertionError.class,
                 () -> valueMatcher.assertValuesMatch(expected, new BsonArray(singletonList(new BsonDouble(1.9)))));
+    }
+
+    @Test
+    void gteComparesInt64ValuesWithoutLosingPrecision() {
+        // 2^53 and 2^53 + 1 are the same double
+        BsonDocument expected = BsonDocument.parse("{$$gte: {$numberLong: '9007199254740993'}}");
+        assertThrows(AssertionError.class, () -> valueMatcher.assertValuesMatch(expected, new BsonInt64(9007199254740992L)));
+        assertDoesNotThrow(() -> valueMatcher.assertValuesMatch(expected, new BsonInt64(9007199254740993L)));
+    }
+
+    @Test
+    void gteFailsTheAssertionForANonNumericValue() {
+        assertThrows(AssertionError.class,
+                () -> valueMatcher.assertValuesMatch(BsonDocument.parse("{$$gte: 1}"), new BsonString("1")));
     }
 }
