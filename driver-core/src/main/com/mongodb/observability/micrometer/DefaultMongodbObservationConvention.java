@@ -73,6 +73,17 @@ public class DefaultMongodbObservationConvention implements ObservationConventio
         if (context.getObservationType() == MongodbObservation.MONGODB_COMMAND && context.isRecording()) {
             return getCommandHighCardinalityKeyValues(context);
         }
+        if (context.getObservationType() == MongodbObservation.MONGODB_OPERATION && context.isRecording()) {
+            return getOperationHighCardinalityKeyValues(context);
+        }
+        return KeyValues.empty();
+    }
+
+    private KeyValues getOperationHighCardinalityKeyValues(final MongodbObservationContext context) {
+        Long cursorId = context.getCursorId();
+        if (cursorId != null) {
+            return KeyValues.of(MongodbObservation.HighCardinalityKeyNames.CURSOR_ID.withValue(String.valueOf(cursorId)));
+        }
         return KeyValues.empty();
     }
 

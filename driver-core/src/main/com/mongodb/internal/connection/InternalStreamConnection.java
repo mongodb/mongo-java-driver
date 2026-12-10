@@ -52,6 +52,7 @@ import com.mongodb.internal.diagnostics.logging.Loggers;
 import com.mongodb.internal.logging.StructuredLogger;
 import com.mongodb.internal.observability.micrometer.Span;
 import com.mongodb.internal.observability.micrometer.SpanScope;
+import com.mongodb.internal.observability.micrometer.TracingManager;
 import com.mongodb.internal.session.SessionContext;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
@@ -94,6 +95,7 @@ import static com.mongodb.internal.connection.OpCode.OP_COMPRESSED;
 import static com.mongodb.internal.connection.ProtocolHelper.createSpecialWriteConcernException;
 import static com.mongodb.internal.connection.ProtocolHelper.getClusterTime;
 import static com.mongodb.internal.connection.ProtocolHelper.getCommandFailureException;
+import static com.mongodb.internal.connection.ProtocolHelper.getCursorId;
 import static com.mongodb.internal.connection.ProtocolHelper.getMessageSettings;
 import static com.mongodb.internal.connection.ProtocolHelper.getOperationTime;
 import static com.mongodb.internal.connection.ProtocolHelper.getRecoveryToken;
@@ -619,6 +621,7 @@ public class InternalStreamConnection implements InternalConnection {
 
             commandEventSender.sendSucceededEvent(responseBuffers);
             commandSuccessful = true;
+            recordCreatedCursorId(tracingSpan, operationContext, responseBuffers);
 
             T commandResult = getCommandResult(decoder, responseBuffers, responseTo, operationContext.getTimeoutContext());
             hasMoreToCome = responseBuffers.getReplyHeader().hasMoreToCome();
@@ -633,6 +636,16 @@ public class InternalStreamConnection implements InternalConnection {
             onCommandFailure(t, commandSuccessful, commandEventSender);
             recordTracingError(tracingSpan, t);
             throw t;
+        }
+    }
+
+    /**
+     * Records the cursor id from the reply on the command and operation spans.
+     */
+    private static void recordCreatedCursorId(@Nullable final Span tracingSpan, final OperationContext operationContext,
+            final ResponseBuffers responseBuffers) {
+        if (tracingSpan != null) {
+            TracingManager.setCreatedCursorId(tracingSpan, operationContext, getCursorId(responseBuffers));
         }
     }
 
@@ -764,7 +777,7 @@ public class InternalStreamConnection implements InternalConnection {
             Compressor localSendCompressor = sendCompressor;
             if (localSendCompressor == null || SECURITY_SENSITIVE_COMMANDS.contains(message.getCommandName())) {
                 sendCommandMessageAsync(message.getId(), decoder, operationContext, tracingCallback, bsonOutput, commandEventSender,
-                        message.isResponseExpected());
+                        message.isResponseExpected(), commandSpan);
             } else {
                 List<ByteBuf> byteBuffers = bsonOutput.getByteBuffers();
                 try {
@@ -776,7 +789,7 @@ public class InternalStreamConnection implements InternalConnection {
                     bsonOutput.close();
                 }
                 sendCommandMessageAsync(message.getId(), decoder, operationContext, tracingCallback, compressedBsonOutput, commandEventSender,
-                        message.isResponseExpected());
+                        message.isResponseExpected(), commandSpan);
             }
         } catch (Throwable t) {
             bsonOutput.close();
@@ -791,7 +804,8 @@ public class InternalStreamConnection implements InternalConnection {
 
     private <T> void sendCommandMessageAsync(final int messageId, final Decoder<T> decoder, final OperationContext operationContext,
                                              final SingleResultCallback<T> callback, final ByteBufferBsonOutput bsonOutput,
-                                             final CommandEventSender commandEventSender, final boolean responseExpected) {
+                                             final CommandEventSender commandEventSender, final boolean responseExpected,
+                                             @Nullable final Span tracingSpan) {
         boolean[] shouldReturn = {false};
         Timeout.onExistsAndExpired(operationContext.getTimeoutContext().timeoutIncludingRoundTrip(), () -> {
             bsonOutput.close();
@@ -838,6 +852,7 @@ public class InternalStreamConnection implements InternalConnection {
                         }
                         commandEventSender.sendSucceededEvent(responseBuffers);
                         commandSuccessful = true;
+                        recordCreatedCursorId(tracingSpan, operationContext, responseBuffers);
 
                         commandResult = getCommandResult(decoder, responseBuffers, messageId, operationContext.getTimeoutContext());
                     } catch (Throwable localThrowable) {

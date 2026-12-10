@@ -35,6 +35,8 @@ import com.mongodb.internal.binding.AsyncConnectionSource;
 import com.mongodb.internal.connection.AsyncConnection;
 import com.mongodb.internal.connection.Connection;
 import com.mongodb.internal.connection.OperationContext;
+import com.mongodb.internal.observability.micrometer.Span;
+import com.mongodb.internal.observability.micrometer.TracingManager;
 import com.mongodb.internal.operation.AsyncOperationHelper.AsyncCallableConnectionWithCallback;
 import com.mongodb.internal.validator.NoOpFieldNameValidator;
 import com.mongodb.lang.Nullable;
@@ -54,6 +56,7 @@ import static com.mongodb.internal.async.AsyncRunnable.beginAsync;
 import static com.mongodb.internal.async.SingleResultCallback.THEN_DO_NOTHING;
 import static com.mongodb.internal.operation.AsyncOperationHelper.decorateWithRetriesAsync;
 import static com.mongodb.internal.operation.CommandOperationHelper.createSpecRetryControl;
+import static com.mongodb.internal.operation.OperationHelper.LOGGER;
 import static com.mongodb.internal.operation.SpecRetryPolicy.IndividualPolicies.overloadForRead;
 import static com.mongodb.internal.operation.CommandBatchCursorHelper.FIRST_BATCH;
 import static com.mongodb.internal.operation.CommandBatchCursorHelper.MESSAGE_IF_CLOSED_AS_CURSOR;
@@ -78,6 +81,11 @@ class AsyncCommandCursor<T> implements AsyncCursor<T> {
     private final boolean retryReads;
     @Nullable
     private final Integer maxAdaptiveRetriesSetting;
+    /**
+     * {@code true} if the operation that created this cursor drains it itself, e.g. client {@code bulkWrite}.
+     * Its {@code getMore} commands then stay under that operation's span instead of getting their own.
+     */
+    private final boolean drainedByOperation;
     private int batchSize;
     private volatile CommandCursorResult<T> commandCursorResult;
 
@@ -90,6 +98,20 @@ class AsyncCommandCursor<T> implements AsyncCursor<T> {
             final AsyncConnection connection,
             final boolean retryReads,
             @Nullable final Integer maxAdaptiveRetriesSetting) {
+        this(commandCursorDocument, batchSize, decoder, comment, connectionSource, connection, retryReads, maxAdaptiveRetriesSetting,
+                false);
+    }
+
+    AsyncCommandCursor(
+            final BsonDocument commandCursorDocument,
+            final int batchSize,
+            final Decoder<T> decoder,
+            @Nullable final BsonValue comment,
+            final AsyncConnectionSource connectionSource,
+            final AsyncConnection connection,
+            final boolean retryReads,
+            @Nullable final Integer maxAdaptiveRetriesSetting,
+            final boolean drainedByOperation) {
         ConnectionDescription connectionDescription = connection.getDescription();
         this.commandCursorResult = toCommandCursorResult(connectionDescription.getServerAddress(), FIRST_BATCH, commandCursorDocument);
         this.namespace = commandCursorResult.getNamespace();
@@ -103,6 +125,7 @@ class AsyncCommandCursor<T> implements AsyncCursor<T> {
         resourceManager = new ResourceManager(namespace, connectionSource, connectionToPin, commandCursorResult.getServerCursor());
         this.retryReads = retryReads;
         this.maxAdaptiveRetriesSetting = maxAdaptiveRetriesSetting;
+        this.drainedByOperation = drainedByOperation;
     }
 
     @Override
@@ -191,7 +214,36 @@ class AsyncCommandCursor<T> implements AsyncCursor<T> {
         });
     }
 
-    private void getMore(final ServerCursor cursor, final OperationContext operationContext, final SingleResultCallback<List<T>> callback) {
+    private void getMore(final ServerCursor cursor, final OperationContext cursorOperationContext,
+            final SingleResultCallback<List<T>> callback) {
+        TracingManager tracingManager = cursorOperationContext.getTracingManager();
+        if (!tracingManager.isEnabled() || drainedByOperation) {
+            getMoreWithRetries(cursor, cursorOperationContext, callback);
+            return;
+        }
+        OperationContext operationContext = tracingManager.createGetMoreOperationSpan(cursorOperationContext, namespace,
+                cursor.getId(), true);
+        Span span = assertNotNull(operationContext.getTracingSpan());
+        getMoreWithRetries(cursor, operationContext, (result, t) -> {
+            try {
+                if (t != null) {
+                    span.error(t);
+                }
+            } finally {
+                try {
+                    span.end();
+                } catch (RuntimeException e) {
+                    // an application ObservationHandler threw; rethrowing would fail the driver's I/O thread, not the application
+                    LOGGER.warn("Failed to end the getMore operation span", e);
+                } finally {
+                    callback.onResult(result, t);
+                }
+            }
+        });
+    }
+
+    private void getMoreWithRetries(final ServerCursor cursor, final OperationContext operationContext,
+            final SingleResultCallback<List<T>> callback) {
         RetryControl<SpecRetryPolicy> retryControl = createSpecRetryControl(
                 overloadForRead(retryReads, maxAdaptiveRetriesSetting), operationContext);
         AsyncCallbackSupplier<List<T>> retryingCommandExecutor = decorateWithRetriesAsync(retryControl, operationContext, attemptCallback ->

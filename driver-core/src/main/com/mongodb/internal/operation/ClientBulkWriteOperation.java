@@ -124,7 +124,6 @@ import static com.mongodb.internal.async.AsyncRunnable.beginAsync;
 import static com.mongodb.internal.connection.DualMessageSequences.WritersProviderAndLimitsChecker.WriteResult.FAIL_LIMIT_EXCEEDED;
 import static com.mongodb.internal.connection.DualMessageSequences.WritersProviderAndLimitsChecker.WriteResult.OK_LIMIT_NOT_REACHED;
 import static com.mongodb.internal.connection.ReadConcernHelper.appendReadConcernToWriteCommand;
-import static com.mongodb.internal.operation.AsyncOperationHelper.cursorDocumentToAsyncBatchCursor;
 import static com.mongodb.internal.operation.AsyncOperationHelper.decorateWithRetriesAsync;
 import static com.mongodb.internal.operation.AsyncOperationHelper.withAsyncSourceAndConnection;
 import static com.mongodb.internal.operation.BulkWriteBatch.logWriteModelDoesNotSupportRetries;
@@ -132,7 +131,6 @@ import static com.mongodb.internal.operation.CommandOperationHelper.commandWrite
 import static com.mongodb.internal.operation.CommandOperationHelper.createSpecRetryControl;
 import static com.mongodb.internal.operation.CommandOperationHelper.transformWriteException;
 import static com.mongodb.internal.operation.OperationHelper.isNonCommandWriteRetryRequirementsMet;
-import static com.mongodb.internal.operation.SyncOperationHelper.cursorDocumentToBatchCursor;
 import static com.mongodb.internal.operation.SyncOperationHelper.decorateWithRetries;
 import static com.mongodb.internal.operation.SyncOperationHelper.withSourceAndConnection;
 import static java.util.Collections.emptyList;
@@ -511,17 +509,11 @@ public final class ClientBulkWriteOperation implements WriteOperation<ClientBulk
             final OperationContext operationContext,
             final Connection connection,
             final ClientBulkWriteCommandOkResponse response) {
-        try (BatchCursor<BsonDocument> cursor = cursorDocumentToBatchCursor(
-                TimeoutMode.CURSOR_LIFETIME,
-                response.getDocument(),
-                SERVER_DEFAULT_CURSOR_BATCH_SIZE,
-                codecRegistry.get(BsonDocument.class),
-                options.getComment().orElse(null),
-                connectionSource,
-                connection,
-                operationContext,
-                retryReadsSetting,
-                maxAdaptiveRetriesSetting)) {
+        // drained here to produce the result, so its getMore commands stay under this operation's span
+        try (BatchCursor<BsonDocument> cursor = new CommandBatchCursor<>(TimeoutMode.CURSOR_LIFETIME, 0, operationContext,
+                new CommandCursor<>(response.getDocument(), SERVER_DEFAULT_CURSOR_BATCH_SIZE, codecRegistry.get(BsonDocument.class),
+                        options.getComment().orElse(null), connectionSource, connection, retryReadsSetting, maxAdaptiveRetriesSetting,
+                        true))) {
 
            return cursor.exhaust();
         }
@@ -534,17 +526,11 @@ public final class ClientBulkWriteOperation implements WriteOperation<ClientBulk
             final OperationContext operationContext,
             final SingleResultCallback<List<List<BsonDocument>>> callback) {
         beginAsync().<List<List<BsonDocument>>>thenSupply(c -> {
-            AsyncBatchCursor<BsonDocument> cursor = cursorDocumentToAsyncBatchCursor(
-                    TimeoutMode.CURSOR_LIFETIME,
-                    response.getDocument(),
-                    SERVER_DEFAULT_CURSOR_BATCH_SIZE,
-                    codecRegistry.get(BsonDocument.class),
-                    options.getComment().orElse(null),
-                    connectionSource,
-                    connection,
-                    operationContext,
-                    retryReadsSetting,
-                    maxAdaptiveRetriesSetting);
+            // drained here to produce the result, so its getMore commands stay under this operation's span
+            AsyncBatchCursor<BsonDocument> cursor = new AsyncCommandBatchCursor<>(TimeoutMode.CURSOR_LIFETIME, 0, operationContext,
+                    new AsyncCommandCursor<>(response.getDocument(), SERVER_DEFAULT_CURSOR_BATCH_SIZE,
+                            codecRegistry.get(BsonDocument.class), options.getComment().orElse(null), connectionSource, connection,
+                            retryReadsSetting, maxAdaptiveRetriesSetting, true));
 
             beginAsync().<List<List<BsonDocument>>>thenSupply(exhaustCallback -> {
                 cursor.exhaust(exhaustCallback);
