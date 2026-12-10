@@ -40,14 +40,12 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static com.mongodb.ClusterFixture.TIMEOUT_DURATION;
-import static com.mongodb.reactivestreams.client.Fixture.getConnectionString;
 import static com.mongodb.reactivestreams.client.Fixture.getDefaultDatabaseName;
 import static com.mongodb.reactivestreams.client.Fixture.getMongoClientBuilderFromConnectionString;
 import static java.util.Collections.singletonList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Verifies that the per-call {@code maxTime} option is sent to the server as {@code maxTimeMS} by the reactive driver.
@@ -62,8 +60,6 @@ public class MaxTimeCommandTest {
 
     @BeforeEach
     public void setUp() {
-        // A client-level timeoutMS overrides the legacy maxTime option under test
-        assumeTrue(getConnectionString().getTimeout() == null, "client timeoutMS overrides per-call maxTime");
         commandListener = new TestCommandListener();
         mongoClient = MongoClients.create(getMongoClientBuilderFromConnectionString()
                 .retryWrites(false)

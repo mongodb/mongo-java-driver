@@ -18,7 +18,6 @@ package com.mongodb.reactivestreams.client.internal;
 
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.MongoNamespace;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.client.model.Collation;
 import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.client.model.AggregationLevel;
@@ -79,12 +78,6 @@ final class AggregatePublisherImpl<T> extends BatchCursorPublisher<T>
     @Override
     public AggregatePublisher<T> batchSize(final int batchSize) {
         super.batchSize(batchSize);
-        return this;
-    }
-
-    @Override
-    public AggregatePublisher<T> timeoutMode(final TimeoutMode timeoutMode) {
-        super.timeoutMode(timeoutMode);
         return this;
     }
 
@@ -215,13 +208,13 @@ final class AggregatePublisherImpl<T> extends BatchCursorPublisher<T>
 
     private ReadOperationExplainable<T> asAggregateOperation(final int initialBatchSize) {
         return getOperations()
-                .aggregate(pipeline, getDocumentClass(), getTimeoutMode(),
+                .aggregate(pipeline, getDocumentClass(),
                            initialBatchSize, collation, hint, hintString, comment, variables, allowDiskUse, aggregationLevel,
                         getOverridingCommandOptions());
     }
 
     private ReadOperationSimple<Void> getAggregateToCollectionOperation() {
-        return getOperations().aggregateToCollection(pipeline, getTimeoutMode(), allowDiskUse, bypassDocumentValidation,
+        return getOperations().aggregateToCollection(pipeline, allowDiskUse, bypassDocumentValidation,
                 collation, hint, hintString, comment, variables, aggregationLevel,
                 getOverridingCommandOptions());
     }

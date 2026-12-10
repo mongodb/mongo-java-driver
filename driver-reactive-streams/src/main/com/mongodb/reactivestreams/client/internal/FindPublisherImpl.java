@@ -18,7 +18,6 @@ package com.mongodb.reactivestreams.client.internal;
 
 import com.mongodb.CursorType;
 import com.mongodb.ExplainVerbosity;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.client.model.Collation;
 import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.client.model.FindOptions;
@@ -183,13 +182,6 @@ final class FindPublisherImpl<T> extends BatchCursorPublisher<T>
     @Override
     public FindPublisher<T> allowDiskUse(@Nullable final Boolean allowDiskUse) {
         findOptions.allowDiskUse(allowDiskUse);
-        return this;
-    }
-
-    @Override
-    public FindPublisher<T> timeoutMode(final TimeoutMode timeoutMode) {
-        super.timeoutMode(timeoutMode);
-        findOptions.timeoutMode(timeoutMode);
         return this;
     }
 

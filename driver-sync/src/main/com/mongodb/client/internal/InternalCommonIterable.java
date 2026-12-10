@@ -18,7 +18,6 @@ package com.mongodb.client.internal;
 
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoIterable;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.client.model.Collation;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonValue;
@@ -38,10 +37,6 @@ import static com.mongodb.assertions.Assertions.fail;
  * This class is not part of the public API and may be removed or changed at any time.
  */
 public interface InternalCommonIterable<TResult> extends MongoIterable<TResult> {
-    default MongoIterable<TResult> timeoutMode(TimeoutMode timeoutMode) {
-        throw fail();
-    }
-
     default void toCollection() {
         fail();
     }
