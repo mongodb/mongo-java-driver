@@ -37,15 +37,13 @@ import com.mongodb.internal.operation.OperationHelper;
 import com.mongodb.internal.operation.ReadOperation;
 import com.mongodb.internal.operation.WriteConcernHelper;
 import com.mongodb.internal.operation.WriteOperation;
-import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.internal.session.BaseClientSessionImpl;
 import com.mongodb.internal.session.ServerSessionPool;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.time.ExponentialBackoff;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
 import com.mongodb.FeatureHandle;
-import com.mongodb.client.MongoClient;
-import com.mongodb.MongoDriverInformation;
 
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -63,16 +61,6 @@ import static com.mongodb.internal.thread.InterruptionUtil.interruptAndCreateMon
 
 final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSession {
 
-    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
-    // metadata of the using client, once per session instance. The components use only the public API: register, used, appendMetadata.
-    // The session reaches the client through getOriginator.
-    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
-            .driverName(MongoDriverVersion.NAME)
-            .driverVersion(MongoDriverVersion.VERSION)
-            .build();
-    private static final FeatureHandle CONV_TXN_FEATURE = TELEMETRY_INFO.register("convTxn");
-    private static final FeatureHandle CORE_TXN_FEATURE = TELEMETRY_INFO.register("coreTxn");
-
     private static final long MAX_RETRY_TIME_LIMIT_MS = 120000;
 
     private final OperationExecutor operationExecutor;
@@ -84,20 +72,20 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
     @Nullable
     private final Integer maxAdaptiveRetriesSetting;
     private TransactionSpan transactionSpan = null;
+    // The handles of the client store. The session only marks them used. It registers nothing and appends nothing.
+    private final FeatureHandle coreTxnFeature;
+    private final FeatureHandle convTxnFeature;
 
 
     ClientSessionImpl(final ServerSessionPool serverSessionPool, final Object originator, final ClientSessionOptions options,
             final OperationExecutor operationExecutor, final TracingManager tracingManager,
-            @Nullable final Integer maxAdaptiveRetriesSetting) {
+            @Nullable final Integer maxAdaptiveRetriesSetting, final TelemetryStore telemetryStore) {
         super(serverSessionPool, originator, options);
         this.operationExecutor = operationExecutor;
         this.tracingManager = tracingManager;
         this.maxAdaptiveRetriesSetting = maxAdaptiveRetriesSetting;
-        // Registration and attachment happen at construction. appendMetadata does not mean use: the append is idempotent and logs on
-        // change only. The owning client is fully built when a session starts.
-        if (originator instanceof MongoClient) {
-            ((MongoClient) originator).appendMetadata(TELEMETRY_INFO);
-        }
+        this.coreTxnFeature = telemetryStore.coreTxnFeature();
+        this.convTxnFeature = telemetryStore.convTxnFeature();
     }
 
     @Override
@@ -146,7 +134,7 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
 
     @Override
     public void startTransaction(final TransactionOptions transactionOptions) {
-        CORE_TXN_FEATURE.used();
+        coreTxnFeature.used();
         startTransaction(transactionOptions, createTimeoutContext(transactionOptions));
     }
 
@@ -295,7 +283,7 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
 
     @Override
     public <T> T withTransaction(final TransactionBody<T> transactionBody, final TransactionOptions options) {
-        CONV_TXN_FEATURE.used();
+        convTxnFeature.used();
         notNull("transactionBody", transactionBody);
         TimeoutContext withTransactionTimeoutContext = createTimeoutContext(options);
         boolean timeoutMsConfigured = withTransactionTimeoutContext.hasTimeoutMS();

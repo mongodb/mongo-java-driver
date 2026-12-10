@@ -27,6 +27,7 @@ import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperationCursor;
 import com.mongodb.internal.operation.ReadOperationExplainable;
 import com.mongodb.internal.operation.ReadOperationSimple;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.AggregatePublisher;
 import com.mongodb.reactivestreams.client.ClientSession;
@@ -218,7 +219,8 @@ final class AggregatePublisherImpl<T> extends BatchCursorPublisher<T> implements
             return null;
         } else {
             Bson lastStage = notNull("last pipeline stage", pipeline.get(pipeline.size() - 1));
-            return lastStage.toBsonDocument(getDocumentClass(), getCodecRegistry());
+            // The render only inspects the stage. The render of the operation counts the stage.
+            return lastStage.toBsonDocument(getDocumentClass(), TelemetryCodecRegistry.uncounted(getCodecRegistry()));
         }
     }
 

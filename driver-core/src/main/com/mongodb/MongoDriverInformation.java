@@ -19,7 +19,6 @@ package com.mongodb;
 import com.mongodb.annotations.NotThreadSafe;
 import com.mongodb.annotations.Sealed;
 import com.mongodb.internal.client.DriverInformation;
-import com.mongodb.internal.client.DriverInformation;
 import com.mongodb.internal.connection.ConcreteMongoDriverInformation;
 import com.mongodb.internal.telemetry.DriverFeatureHandle;
 

@@ -172,7 +172,7 @@ public final class TelemetrySamplerDemoBackgroundJob implements AutoCloseable {
         for (FeatureHandle handle : entry.getTelemetryHandles()) {
             DriverFeatureHandle driverHandle = (DriverFeatureHandle) handle;
             if (driverHandle.usedFlag()) {
-                entries.add(new FeatureEntry(driverHandle.label, entry.getDriverName(), entry.getDriverVersion()));
+                entries.add(new FeatureEntry(driverHandle.getLabel(), entry.getDriverName(), entry.getDriverVersion()));
             }
         }
     }

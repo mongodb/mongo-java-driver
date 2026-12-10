@@ -18,6 +18,7 @@ package com.mongodb.reactivestreams.client.internal;
 
 import com.mongodb.MongoDriverInformation;
 import com.mongodb.FeatureHandle;
+import com.mongodb.reactivestreams.client.ClientSession;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoClients;
 import com.mongodb.internal.connection.ClientMetadata;
@@ -28,11 +29,17 @@ import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.reactivestreams.Subscriber;
+import org.reactivestreams.Subscription;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.mongodb.client.model.Filters.eq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -106,5 +113,42 @@ public class ReactiveAppendMetadataBindingTest {
         // The client captures its own info object at construction. The appended object adds exactly one entry.
         assertEquals(boundAtConstruction + 1,
                 (int) metadataOf(clientA).readDriverInformationList(List::size));
+    }
+
+    @Test
+    public void aReactiveSessionTransactionLatchesCoreTxnOnThatClientOnly() throws InterruptedException {
+        ClientSession session = startSessionOf(clientA);
+        session.startTransaction();
+        assertTrue(labels(metadataOf(clientA)).contains("coreTxn"));
+        assertTrue(labels(metadataOf(clientB)).isEmpty());
+    }
+
+    private static ClientSession startSessionOf(final MongoClient client) throws InterruptedException {
+        AtomicReference<ClientSession> session = new AtomicReference<>();
+        CountDownLatch done = new CountDownLatch(1);
+        client.startSession().subscribe(new Subscriber<ClientSession>() {
+            @Override
+            public void onSubscribe(final Subscription subscription) {
+                subscription.request(1);
+            }
+
+            @Override
+            public void onNext(final ClientSession value) {
+                session.set(value);
+            }
+
+            @Override
+            public void onError(final Throwable t) {
+                done.countDown();
+            }
+
+            @Override
+            public void onComplete() {
+                done.countDown();
+            }
+        });
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertNotNull(session.get());
+        return session.get();
     }
 }

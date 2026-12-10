@@ -31,6 +31,7 @@ import com.mongodb.internal.client.model.FindOptions;
 import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperationCursor;
 import com.mongodb.internal.operation.ReadOperationExplainable;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
 import org.bson.BsonString;
@@ -242,7 +243,8 @@ class AggregateIterableImpl<TDocument, TResult> extends MongoIterableImpl<TResul
             return null;
         } else {
             Bson lastStage = notNull("last pipeline stage", pipeline.get(pipeline.size() - 1));
-            return lastStage.toBsonDocument(documentClass, codecRegistry);
+            // The render only inspects the stage. The render of the operation counts the stage.
+            return lastStage.toBsonDocument(documentClass, TelemetryCodecRegistry.uncounted(codecRegistry));
         }
     }
 

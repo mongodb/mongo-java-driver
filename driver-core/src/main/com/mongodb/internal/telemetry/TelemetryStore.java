@@ -16,6 +16,8 @@
 
 package com.mongodb.internal.telemetry;
 
+import com.mongodb.FeatureHandle;
+
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -43,15 +45,30 @@ import java.util.concurrent.atomic.LongAdder;
 public class TelemetryStore {
 
     /**
+     * The handle that does nothing. The handles of a store start as this handle, and the no-op store keeps it.
+     */
+    private static final FeatureHandle NO_OP_FEATURE = () -> {
+    };
+
+    /**
      * The no-op store. A render outside a client counts on this store. The store is a pure no-op: {@link #increment} does nothing,
      * {@link #drain} returns an empty map, and the store allocates no counters.
      */
     public static final TelemetryStore NONE = new NoopStore();
 
     /**
+     * The handles of the driver feature labels of the client. The client metadata sets them once, at construction. Before that, and on
+     * the no-op store, each handle does nothing.
+     */
+    private volatile FeatureHandle changeStreamsFeature = NO_OP_FEATURE;
+    private volatile FeatureHandle coreTxnFeature = NO_OP_FEATURE;
+    private volatile FeatureHandle convTxnFeature = NO_OP_FEATURE;
+
+    /**
      * The counters, indexed by {@link ApiCounter} ordinal. The array is visible to tests in this package. A test can corrupt one element
      * for fault injection. The no-op store allocates no counters.
      */
+    @SuppressWarnings("checkstyle:VisibilityModifier")
     final LongAdder[] counters = new LongAdder[ApiCounter.values().length];
 
     /**
@@ -121,6 +138,47 @@ public class TelemetryStore {
         return deltas;
     }
 
+    /**
+     * Sets the handles of the driver feature labels. The client metadata calls this method once, at construction. The no-op store
+     * ignores the call.
+     *
+     * @param changeStreams the handle of the change streams label
+     * @param coreTxn the handle of the core transaction label
+     * @param convTxn the handle of the convenient transaction label
+     */
+    public void setDriverFeatures(final FeatureHandle changeStreams, final FeatureHandle coreTxn, final FeatureHandle convTxn) {
+        this.changeStreamsFeature = changeStreams;
+        this.coreTxnFeature = coreTxn;
+        this.convTxnFeature = convTxn;
+    }
+
+    /**
+     * Gets the handle of the change streams label. The handle does nothing until the client metadata sets it.
+     *
+     * @return the handle
+     */
+    public FeatureHandle changeStreamsFeature() {
+        return changeStreamsFeature;
+    }
+
+    /**
+     * Gets the handle of the core transaction label. The handle does nothing until the client metadata sets it.
+     *
+     * @return the handle
+     */
+    public FeatureHandle coreTxnFeature() {
+        return coreTxnFeature;
+    }
+
+    /**
+     * Gets the handle of the convenient transaction label. The handle does nothing until the client metadata sets it.
+     *
+     * @return the handle
+     */
+    public FeatureHandle convTxnFeature() {
+        return convTxnFeature;
+    }
+
     private TelemetryStore() {
     }
 
@@ -136,6 +194,11 @@ public class TelemetryStore {
         @Override
         public void increment(final ApiCounter counter) {
             // The no-op store counts nothing.
+        }
+
+        @Override
+        public void setDriverFeatures(final FeatureHandle changeStreams, final FeatureHandle coreTxn, final FeatureHandle convTxn) {
+            // The no-op store keeps no handles. The shared instance must not take a handle of one client.
         }
 
         @Override

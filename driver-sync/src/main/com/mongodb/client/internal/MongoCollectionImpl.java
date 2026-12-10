@@ -68,12 +68,7 @@ import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.telemetry.ApiCounter;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
-import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
-import com.mongodb.FeatureHandle;
-import com.mongodb.MongoDriverInformation;
-import com.mongodb.internal.build.MongoDriverVersion;
-import com.mongodb.client.MongoClient;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
 import org.bson.Document;
@@ -94,7 +89,6 @@ import static com.mongodb.internal.bulk.WriteRequest.Type.REPLACE;
 import static com.mongodb.internal.bulk.WriteRequest.Type.UPDATE;
 import static java.util.Collections.singletonList;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
@@ -429,7 +423,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     }
 
     private void latchChangeStreams() {
-        MongoDatabaseImpl.CHANGE_STREAMS_FEATURE.used();
+        TelemetryCodecRegistry.storeOf(codecRegistry).changeStreamsFeature().used();
     }
 
     @SuppressWarnings("deprecation")

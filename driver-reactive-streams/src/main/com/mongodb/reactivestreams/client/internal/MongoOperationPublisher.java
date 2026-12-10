@@ -65,7 +65,6 @@ import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperation;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
-import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.ClientSession;
 import org.bson.BsonDocument;
@@ -89,7 +88,6 @@ import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.assertions.Assertions.isTrue;
 import static com.mongodb.assertions.Assertions.notNull;
 import static java.util.Collections.singletonList;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 /**
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
@@ -103,17 +101,16 @@ public final class MongoOperationPublisher<T> {
     @Nullable
     private final AutoEncryptionSettings autoEncryptionSettings;
     private final OperationExecutor executor;
-    private final TelemetryStore telemetryStore;
 
     MongoOperationPublisher(
             final Class<T> documentClass, final CodecRegistry codecRegistry, final ReadPreference readPreference,
             final ReadConcern readConcern, final WriteConcern writeConcern,
             final boolean retryWrites, final boolean retryReads, @Nullable final Integer maxAdaptiveRetriesSetting,
             final UuidRepresentation uuidRepresentation, @Nullable final AutoEncryptionSettings autoEncryptionSettings,
-            final TimeoutSettings timeoutSettings, final OperationExecutor executor, final TelemetryStore telemetryStore) {
+            final TimeoutSettings timeoutSettings, final OperationExecutor executor) {
         this(new MongoNamespace("_ignored", "_ignored"), documentClass,
              codecRegistry, readPreference, readConcern, writeConcern, retryWrites, retryReads, maxAdaptiveRetriesSetting,
-             uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor, telemetryStore);
+             uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor);
     }
 
     MongoOperationPublisher(
@@ -122,7 +119,7 @@ public final class MongoOperationPublisher<T> {
             final boolean retryWrites, final boolean retryReads, @Nullable final Integer maxAdaptiveRetriesSetting,
             final UuidRepresentation uuidRepresentation,
             @Nullable final AutoEncryptionSettings autoEncryptionSettings, final TimeoutSettings timeoutSettings,
-            final OperationExecutor executor, final TelemetryStore telemetryStore) {
+            final OperationExecutor executor) {
         this.operations = new Operations<>(namespace, notNull("documentClass", documentClass),
                                            notNull("readPreference", readPreference), notNull("codecRegistry", codecRegistry),
                                            notNull("readConcern", readConcern), notNull("writeConcern", writeConcern),
@@ -131,7 +128,6 @@ public final class MongoOperationPublisher<T> {
         this.uuidRepresentation = notNull("uuidRepresentation", uuidRepresentation);
         this.autoEncryptionSettings = autoEncryptionSettings;
         this.executor = notNull("executor", executor);
-        this.telemetryStore = telemetryStore;
     }
 
     MongoNamespace getNamespace() {
@@ -203,14 +199,15 @@ public final class MongoOperationPublisher<T> {
         }
         return new MongoOperationPublisher<>(notNull("namespace", namespace), notNull("documentClass", documentClass),
                 getCodecRegistry(), getReadPreference(), getReadConcern(), getWriteConcern(), getRetryWrites(), getRetryReads(),
-                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor, telemetryStore);
+                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor);
     }
 
     MongoOperationPublisher<T> withCodecRegistry(final CodecRegistry codecRegistry) {
         return new MongoOperationPublisher<>(getNamespace(), getDocumentClass(),
-                TelemetryCodecRegistry.forClient(notNull("codecRegistry", codecRegistry), uuidRepresentation, telemetryStore),
+                TelemetryCodecRegistry.forClient(notNull("codecRegistry", codecRegistry), uuidRepresentation,
+                        TelemetryCodecRegistry.storeOf(getCodecRegistry())),
                 getReadPreference(), getReadConcern(), getWriteConcern(), getRetryWrites(), getRetryReads(),
-                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor, telemetryStore);
+                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor);
     }
 
     MongoOperationPublisher<T> withReadPreference(final ReadPreference readPreference) {
@@ -219,7 +216,7 @@ public final class MongoOperationPublisher<T> {
         }
         return new MongoOperationPublisher<>(getNamespace(), getDocumentClass(), getCodecRegistry(),
                 notNull("readPreference", readPreference), getReadConcern(), getWriteConcern(), getRetryWrites(), getRetryReads(),
-                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor, telemetryStore);
+                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor);
     }
 
     MongoOperationPublisher<T> withWriteConcern(final WriteConcern writeConcern) {
@@ -228,7 +225,7 @@ public final class MongoOperationPublisher<T> {
         }
         return new MongoOperationPublisher<>(getNamespace(), getDocumentClass(), getCodecRegistry(), getReadPreference(), getReadConcern(),
                 notNull("writeConcern", writeConcern), getRetryWrites(), getRetryReads(),
-                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor, telemetryStore);
+                maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor);
     }
 
     MongoOperationPublisher<T> withReadConcern(final ReadConcern readConcern) {
@@ -238,7 +235,7 @@ public final class MongoOperationPublisher<T> {
         return new MongoOperationPublisher<>(getNamespace(), getDocumentClass(),
                 getCodecRegistry(), getReadPreference(), notNull("readConcern", readConcern),
                 getWriteConcern(), getRetryWrites(), getRetryReads(), maxAdaptiveRetriesSetting, uuidRepresentation,
-                autoEncryptionSettings, getTimeoutSettings(), executor, telemetryStore);
+                autoEncryptionSettings, getTimeoutSettings(), executor);
     }
 
     MongoOperationPublisher<T> withTimeout(final long timeout, final TimeUnit timeUnit) {
@@ -249,7 +246,7 @@ public final class MongoOperationPublisher<T> {
         return new MongoOperationPublisher<>(getNamespace(), getDocumentClass(),
                 getCodecRegistry(), getReadPreference(), getReadConcern(),
                 getWriteConcern(), getRetryWrites(), getRetryReads(), maxAdaptiveRetriesSetting, uuidRepresentation,
-                autoEncryptionSettings, timeoutSettings, executor, telemetryStore);
+                autoEncryptionSettings, timeoutSettings, executor);
     }
 
     Publisher<Void> dropDatabase(@Nullable final ClientSession clientSession) {

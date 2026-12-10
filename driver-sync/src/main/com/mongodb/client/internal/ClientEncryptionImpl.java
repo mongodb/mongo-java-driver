@@ -46,7 +46,6 @@ import com.mongodb.lang.Nullable;
 import com.mongodb.FeatureHandle;
 import com.mongodb.MongoDriverInformation;
 import com.mongodb.internal.build.MongoDriverVersion;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.bson.BsonArray;
 import org.bson.BsonBinary;
 import org.bson.BsonDocument;
@@ -76,18 +75,12 @@ import static org.bson.internal.BsonUtil.mutableDeepCopy;
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class ClientEncryptionImpl implements ClientEncryption {
-    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
-    // metadata of the using client, once per vault instance. The components use only the public API: register, used, appendMetadata.
-    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
-            .driverName(MongoDriverVersion.NAME)
-            .driverVersion(MongoDriverVersion.VERSION)
-            .build();
-    private static final FeatureHandle EXPLICIT_ENCRYPTION_FEATURE = TELEMETRY_INFO.register("csfle");
-
     private final Crypt crypt;
     private final ClientEncryptionSettings options;
     private final MongoClient keyVaultClient;
     private final MongoCollection<BsonDocument> collection;
+    // The handle of the csfle label for this vault instance. The client keeps one handle for the label, and this handle shares its latch.
+    private final FeatureHandle explicitEncryptionFeature;
 
     public ClientEncryptionImpl(final ClientEncryptionSettings options) {
         this(MongoClients.create(options.getKeyVaultMongoClientSettings()), options);
@@ -100,9 +93,13 @@ public class ClientEncryptionImpl implements ClientEncryption {
         this.options = options;
         MongoNamespace namespace = new MongoNamespace(options.getKeyVaultNamespace());
         this.collection = getVaultCollection(keyVaultClient, options, namespace);
-        // Registration and attachment happen at construction. appendMetadata does not mean use: the append is idempotent and logs on
-        // change only.
-        keyVaultClient.appendMetadata(TELEMETRY_INFO);
+        // The vault instance has its own info object and handle. The client shares the latch of the label.
+        MongoDriverInformation info = MongoDriverInformation.builder()
+                .driverName(MongoDriverVersion.NAME)
+                .driverVersion(MongoDriverVersion.VERSION)
+                .build();
+        this.explicitEncryptionFeature = info.register("csfle");
+        keyVaultClient.appendMetadata(info);
     }
 
     private static MongoCollection<BsonDocument> getVaultCollection(final MongoClient keyVaultClient,
@@ -139,14 +136,14 @@ public class ClientEncryptionImpl implements ClientEncryption {
 
     @Override
     public BsonBinary encrypt(final BsonValue value, final EncryptOptions options) {
-        EXPLICIT_ENCRYPTION_FEATURE.used();
+        explicitEncryptionFeature.used();
         Timeout operationTimeout = startTimeout();
         return crypt.encryptExplicitly(value, options, operationTimeout);
     }
 
     @Override
     public BsonDocument encryptExpression(final Bson expression, final EncryptOptions options) {
-        EXPLICIT_ENCRYPTION_FEATURE.used();
+        explicitEncryptionFeature.used();
         Timeout operationTimeout = startTimeout();
         return crypt.encryptExpression(expression.toBsonDocument(BsonDocument.class, collection.getCodecRegistry()), options,
                 operationTimeout);

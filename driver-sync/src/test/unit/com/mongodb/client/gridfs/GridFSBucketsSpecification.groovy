@@ -42,7 +42,8 @@ class GridFSBucketsSpecification extends Specification {
         def gridFSBucket = GridFSBuckets.create(database)
 
         then:
-        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database))
+        // The feature handle is per bucket instance, so it is not part of the comparison.
+        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database), ['gridFsFeature'])
     }
 
 
@@ -56,7 +57,7 @@ class GridFSBucketsSpecification extends Specification {
         def gridFSBucket = GridFSBuckets.create(database, customName)
 
         then:
-        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database, customName))
+        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database, customName), ['gridFsFeature'])
     }
 
 }

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -31,6 +32,7 @@ import java.util.concurrent.atomic.LongAdder;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -122,10 +124,17 @@ public class TelemetryStoreTest {
     @Test
     public void createStartsNoThread() {
         // The store allocates the LongAdder objects and the counter array, and nothing else. No thread and no executor.
+        // The test JVM starts and stops housekeeping threads of its own at any time, so the check looks at the threads that a store
+        // or an executor would start: a telemetry thread, a default Thread-n thread or a pool-n thread.
         Set<Thread> before = Thread.getAllStackTraces().keySet();
         TelemetryStore created = TelemetryStore.create();
-        Set<Thread> after = Thread.getAllStackTraces().keySet();
-        assertEquals(before, after);
+        Set<Thread> after = new HashSet<>(Thread.getAllStackTraces().keySet());
+        after.removeAll(before);
+        for (Thread thread : after) {
+            String name = thread.getName();
+            assertFalse(name.toLowerCase().contains("telemetry") || name.startsWith("Thread-") || name.startsWith("pool-"),
+                    "The store started the thread " + name);
+        }
     }
 
     @Test

@@ -28,7 +28,6 @@ import com.mongodb.internal.bulk.WriteRequest;
 import com.mongodb.internal.client.model.FindOptions;
 import com.mongodb.internal.operation.ReadOperation;
 import com.mongodb.internal.operation.WriteOperation;
-import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.NonNull;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonReader;
@@ -108,8 +107,7 @@ public class TestHelper {
         return new MongoOperationPublisher<>(NAMESPACE, Document.class,
                                              getDefaultCodecRegistry(), ReadPreference.primary(), ReadConcern.DEFAULT,
                                              WriteConcern.ACKNOWLEDGED, true, true, null,
-                                             UuidRepresentation.STANDARD, null, TIMEOUT_SETTINGS, executor,
-                                             TelemetryStore.NONE);
+                                             UuidRepresentation.STANDARD, null, TIMEOUT_SETTINGS, executor);
     }
 
 

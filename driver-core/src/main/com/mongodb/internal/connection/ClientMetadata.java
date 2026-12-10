@@ -21,6 +21,8 @@ import com.mongodb.MongoDriverInformation;
 import com.mongodb.annotations.ThreadSafe;
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.client.DriverInformation;
+import com.mongodb.internal.telemetry.DriverFeatureHandle;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonBinaryWriter;
 import org.bson.BsonDocument;
@@ -35,7 +37,9 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -65,16 +69,54 @@ public class ClientMetadata {
     private final ReentrantReadWriteLock readWriteLock = new ReentrantReadWriteLock();
     private final String applicationName;
     private final List<DriverInformation> driverInformationList;
+    private final TelemetryStore telemetryStore;
+    // The canonical handle of each label of this client. The map is used only under the write lock, in the constructor and in append.
+    private final Map<String, DriverFeatureHandle> canonicalHandles = new HashMap<>();
     private BsonDocument clientMetadataBsonDocument;
 
     public ClientMetadata(@Nullable final String applicationName, final MongoDriverInformation mongoDriverInformation) {
+        this(applicationName, mongoDriverInformation, TelemetryStore.NONE);
+    }
+
+    /**
+     * Creates the metadata of one client. The driver feature handles of the client are created here, once, and they live on the initial
+     * entry, which this client owns. The handles are set on the telemetry store of the client.
+     *
+     * @param applicationName the application name
+     * @param mongoDriverInformation the driver information of the client
+     * @param telemetryStore the telemetry store of the client
+     */
+    public ClientMetadata(@Nullable final String applicationName, final MongoDriverInformation mongoDriverInformation,
+                          final TelemetryStore telemetryStore) {
         this.applicationName = applicationName;
+        this.telemetryStore = telemetryStore;
         this.driverInformationList = new ArrayList<>();
         withLock(readWriteLock.writeLock(), () -> {
-            driverInformationList.add(INITIAL_DRIVER_INFORMATION);
+            DriverInformation initial = new DriverInformation(INITIAL_DRIVER_INFORMATION.getDriverName(),
+                    INITIAL_DRIVER_INFORMATION.getDriverVersion(), INITIAL_DRIVER_INFORMATION.getDriverPlatform());
+            driverInformationList.add(initial);
             driverInformationList.addAll(((ConcreteMongoDriverInformation) mongoDriverInformation).getDriverInformationList());
+            if (this.telemetryStore != TelemetryStore.NONE) {
+                registerDriverFeatures(initial);
+            }
+            for (DriverInformation entry : driverInformationList) {
+                for (FeatureHandle handle : entry.getTelemetryHandles()) {
+                    registerLabel(handle);
+                }
+            }
             this.clientMetadataBsonDocument = createClientMetadataDocument(applicationName, driverInformationList);
         });
+    }
+
+    private void registerDriverFeatures(final DriverInformation initial) {
+        DriverFeatureHandle changeStreams = new DriverFeatureHandle("changeStreams");
+        DriverFeatureHandle coreTxn = new DriverFeatureHandle("coreTxn");
+        DriverFeatureHandle convTxn = new DriverFeatureHandle("convTxn");
+        for (DriverFeatureHandle handle : new DriverFeatureHandle[] {changeStreams, coreTxn, convTxn}) {
+            canonicalHandles.put(handle.getLabel(), handle);
+            initial.addTelemetryHandle(handle);
+        }
+        telemetryStore.setDriverFeatures(changeStreams, coreTxn, convTxn);
     }
 
     /**
@@ -99,12 +141,29 @@ public class ClientMetadata {
             for (DriverInformation driverInformation : concreteInfo.getDriverInformationList()) {
                 int index = indexOfEqualValue(driverInformation);
                 if (index < 0) {
-                    // The entry is new. The handles ride the entry reference, so they come along with the copy.
+                    // The entry is new. The handles ride the entry reference, so they come along with the entry. A handle whose label
+                    // the client already has shares the latch of the canonical handle, and the client keeps a client-owned copy of
+                    // the entry without that handle. The shared entry stays untouched.
+                    DriverInformation toAdd = driverInformation;
+                    boolean hasDuplicate = false;
+                    for (FeatureHandle handle : driverInformation.getTelemetryHandles()) {
+                        hasDuplicate |= !registerLabel(handle);
+                    }
+                    if (hasDuplicate) {
+                        toAdd = new DriverInformation(driverInformation.getDriverName(), driverInformation.getDriverVersion(),
+                                driverInformation.getDriverPlatform());
+                        for (FeatureHandle handle : driverInformation.getTelemetryHandles()) {
+                            if (canonicalHandles.get(((DriverFeatureHandle) handle).getLabel()) == handle) {
+                                toAdd.addTelemetryHandle(handle);
+                            }
+                        }
+                    }
                     hasAddedNewData = true;
-                    driverInformationList.add(driverInformation);
+                    driverInformationList.add(toAdd);
                 } else if (driverInformationList.get(index) != driverInformation) {
                     // The value semantics stay: one entry per value. The clone is a client-owned copy. The handles of the kept entry
-                    // and of the incoming entry merge onto the clone. The shared entries stay untouched.
+                    // and the new handles of the incoming entry merge onto the clone. A new handle whose label the client already has
+                    // adds no handle, and shares the latch of the kept handle. The shared entries stay untouched.
                     DriverInformation kept = driverInformationList.get(index);
                     DriverInformation clone = new DriverInformation(kept.getDriverName(), kept.getDriverVersion(),
                             kept.getDriverPlatform());
@@ -112,7 +171,9 @@ public class ClientMetadata {
                         clone.addTelemetryHandle(handle);
                     }
                     for (FeatureHandle handle : driverInformation.getTelemetryHandles()) {
-                        clone.addTelemetryHandle(handle);
+                        if (registerLabel(handle)) {
+                            clone.addTelemetryHandle(handle);
+                        }
                     }
                     driverInformationList.set(index, clone);
                 }
@@ -122,6 +183,26 @@ public class ClientMetadata {
             }
             return hasAddedNewData;
         });
+    }
+
+    /**
+     * Registers the label of the handle for this client. A new label makes the handle the canonical handle of the label. A known label
+     * makes the handle share the latch of the canonical handle. The method runs on the cold path, under the write lock.
+     * The cast is unconditional: {@link DriverFeatureHandle} is the only implementation of {@link FeatureHandle}.
+     *
+     * @param handle the incoming handle
+     * @return true when the label is new, and false when the client already has the label
+     */
+    private boolean registerLabel(final FeatureHandle handle) {
+        DriverFeatureHandle incoming = (DriverFeatureHandle) handle;
+        DriverFeatureHandle canonical = canonicalHandles.putIfAbsent(incoming.getLabel(), incoming);
+        if (canonical == null) {
+            return true;
+        }
+        if (canonical != incoming) {
+            incoming.shareLatchOf(canonical);
+        }
+        return false;
     }
 
     private int indexOfEqualValue(final DriverInformation entry) {

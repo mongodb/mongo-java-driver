@@ -16,6 +16,8 @@
 
 package com.mongodb;
 
+import com.mongodb.annotations.Sealed;
+
 /**
  * The handle of one feature label of the telemetry POC. A framework registers the handle once with
  * {@link MongoDriverInformation#register} and keeps it. The framework calls {@link #used()} at the execution site of the feature, on
@@ -26,6 +28,7 @@ package com.mongodb;
  * <p>
  * POC scope: this interface is the entire public label surface of the telemetry POC.
  */
+@Sealed
 public interface FeatureHandle {
 
     /**

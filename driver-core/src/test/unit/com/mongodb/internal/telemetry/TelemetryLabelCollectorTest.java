@@ -96,12 +96,13 @@ public class TelemetryLabelCollectorTest {
     }
 
     @Test
-    public void twoInfosWithOneLabelAndTwoVersionsGiveTwoSortedEntries() {
+    public void twoInfosWithOneLabelAndTwoVersionsGiveOneEntryOfTheFirstInfo() {
+        // One client keeps one handle per label. The handle of the second info is skipped and shares the latch of the first.
         ConcreteMongoDriverInformation newer = namedInfo("spring", "4.3.0");
         ConcreteMongoDriverInformation older = namedInfo("spring", "4.2.1");
         newer.register("agg").used();
         older.register("agg").used();
-        assertEquals(List.of(new FeatureEntry("agg", "spring", "4.2.1"), new FeatureEntry("agg", "spring", "4.3.0")),
+        assertEquals(List.of(new FeatureEntry("agg", "spring", "4.3.0")),
                 List.copyOf(TelemetrySamplerDemoBackgroundJob.latchedEntries(metadataOf(newer, older))));
     }
 

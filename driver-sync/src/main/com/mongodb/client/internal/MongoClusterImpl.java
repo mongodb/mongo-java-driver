@@ -37,7 +37,6 @@ import com.mongodb.client.ListDatabasesIterable;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCluster;
 import com.mongodb.client.MongoDatabase;
-import com.mongodb.MongoDriverInformation;
 import com.mongodb.client.MongoIterable;
 import com.mongodb.client.SynchronousContextProvider;
 import com.mongodb.client.model.bulk.ClientBulkWriteOptions;
@@ -51,7 +50,6 @@ import com.mongodb.internal.binding.ReadBinding;
 import com.mongodb.internal.binding.ReadWriteBinding;
 import com.mongodb.internal.binding.WriteBinding;
 import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
-import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.internal.connection.Cluster;
 import com.mongodb.internal.connection.OperationContext;
 import com.mongodb.internal.connection.ReadConcernAwareNoOpSessionContext;
@@ -68,8 +66,6 @@ import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
-import com.mongodb.FeatureHandle;
-import com.mongodb.MongoDriverInformation;
 import org.bson.BsonDocument;
 import org.bson.Document;
 import org.bson.UuidRepresentation;
@@ -92,14 +88,6 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 final class MongoClusterImpl implements MongoCluster {
 
-    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
-    // metadata of the using client, once per cluster instance. The components use only the public API: register, used,
-    // appendMetadata.
-    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
-            .driverName(MongoDriverVersion.NAME)
-            .driverVersion(MongoDriverVersion.VERSION)
-            .build();
-    private static final FeatureHandle CHANGE_STREAMS_FEATURE = TELEMETRY_INFO.register("changeStreams");
     @Nullable
     private final AutoEncryptionSettings autoEncryptionSettings;
     private final Cluster cluster;
@@ -290,7 +278,8 @@ final class MongoClusterImpl implements MongoCluster {
                                             .readPreference(readPreference)
                                             .build()))
                     .build();
-            return new ClientSessionImpl(serverSessionPool, originator, mergedOptions, operationExecutor, tracingManager, maxAdaptiveRetriesSetting);
+            return new ClientSessionImpl(serverSessionPool, originator, mergedOptions, operationExecutor, tracingManager, maxAdaptiveRetriesSetting,
+                    telemetryStore);
     }
 
     @Override
@@ -420,10 +409,7 @@ final class MongoClusterImpl implements MongoCluster {
 
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
             final List<? extends Bson> pipeline, final Class<TResult> resultClass) {
-        CHANGE_STREAMS_FEATURE.used();
-        if (originator instanceof MongoClient) {
-            ((MongoClient) originator).appendMetadata(TELEMETRY_INFO);
-        }
+        telemetryStore.changeStreamsFeature().used();
         return new ChangeStreamIterableImpl<>(clientSession, "admin", codecRegistry, readPreference,
                 readConcern, operationExecutor, pipeline, resultClass, ChangeStreamLevel.CLIENT,
                 retryReads, maxAdaptiveRetriesSetting, timeoutSettings);

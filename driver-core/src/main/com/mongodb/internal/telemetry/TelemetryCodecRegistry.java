@@ -16,6 +16,7 @@
 
 package com.mongodb.internal.telemetry;
 
+import com.mongodb.lang.Nullable;
 import org.bson.UuidRepresentation;
 import org.bson.codecs.Codec;
 import org.bson.codecs.configuration.CodecRegistry;
@@ -45,10 +46,18 @@ public final class TelemetryCodecRegistry implements CodecRegistry {
 
     private final CodecRegistry delegate;
     private final TelemetryStore store;
+    // The twin of a client registry, which counts nothing. It is null on a wrapper that is not a client registry.
+    @Nullable
+    private final CodecRegistry uncounted;
 
     TelemetryCodecRegistry(final CodecRegistry delegate, final TelemetryStore store) {
+        this(delegate, store, null);
+    }
+
+    private TelemetryCodecRegistry(final CodecRegistry delegate, final TelemetryStore store, @Nullable final CodecRegistry uncounted) {
         this.delegate = delegate;
         this.store = store;
+        this.uncounted = uncounted;
     }
 
     /**
@@ -63,7 +72,25 @@ public final class TelemetryCodecRegistry implements CodecRegistry {
     public static CodecRegistry forClient(final CodecRegistry userRegistry, final UuidRepresentation uuidRepresentation,
             final TelemetryStore store) {
         CodecRegistry withUuid = withUuidRepresentation(userRegistry, uuidRepresentation);
-        return new TelemetryCodecRegistry(fromProviders(new TelemetryCodecProvider(withUuid, store)), store);
+        CodecRegistry silent = new TelemetryCodecRegistry(
+                fromProviders(new TelemetryCodecProvider(withUuid, TelemetryStore.NONE)), TelemetryStore.NONE);
+        return new TelemetryCodecRegistry(fromProviders(new TelemetryCodecProvider(withUuid, store)), store, silent);
+    }
+
+    /**
+     * Resolves the registry that renders without a count. The driver uses it when it renders a value only to inspect it, so that the
+     * later render of the operation is the only one that counts. A client registry resolves to its twin that counts nothing, and any
+     * other registry resolves to itself. The method is one {@code instanceof} and one field read. It allocates nothing.
+     *
+     * @param registry the registry of the render call
+     * @return the registry that counts nothing for a client registry, otherwise the same registry
+     */
+    public static CodecRegistry uncounted(final CodecRegistry registry) {
+        if (registry instanceof TelemetryCodecRegistry) {
+            CodecRegistry twin = ((TelemetryCodecRegistry) registry).uncounted;
+            return twin != null ? twin : registry;
+        }
+        return registry;
     }
 
     /**

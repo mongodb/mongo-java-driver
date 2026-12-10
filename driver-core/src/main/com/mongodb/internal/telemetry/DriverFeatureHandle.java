@@ -27,26 +27,47 @@ import static com.mongodb.assertions.Assertions.notNull;
  * pure latch: it flips once, then stays flipped. It holds no reference to the object that registers it. The sampler reads the driver
  * name and the driver version from the info object that lists the handle.
  * <p>
- * {@link #used()} touches only the handle's own {@link AtomicBoolean}. No set is touched on any use path, first use included.
+ * {@link #used()} touches only the latch of the handle. No set is touched on any use path, first use included. A duplicate label of
+ * one client shares the latch of the handle that the client keeps, see {@link #shareLatchOf}.
  * <p>
  * This class is not part of the public API and may be removed or changed at any time.
  */
 public final class DriverFeatureHandle implements FeatureHandle {
 
-    final String label;
-    private final AtomicBoolean used = new AtomicBoolean(false);
+    private final String label;
+    private volatile AtomicBoolean used = new AtomicBoolean(false);
 
     public DriverFeatureHandle(final String label) {
         this.label = notNull("label", label);
     }
 
     /**
-     * Flips the latch on first use. The method is one cheap read in the steady state. The method never throws.
+     * Gets the label name of the feature.
+     *
+     * @return the label name
+     */
+    public String getLabel() {
+        return label;
+    }
+
+    /**
+     * Makes this handle use the latch of the other handle. A later call to {@link #used()} marks the latch of the other handle.
+     *
+     * @param other the handle that the client keeps for the same label
+     */
+    public void shareLatchOf(final DriverFeatureHandle other) {
+        used = other.used;
+    }
+
+    /**
+     * Flips the latch on first use. The method reads the latch, and writes it only when the latch is not flipped yet. The method never
+     * throws.
      */
     @Override
     public void used() {
-        if (!used.get()) {
-            used.compareAndSet(false, true);
+        AtomicBoolean latch = used;
+        if (!latch.get()) {
+            latch.set(true);
         }
     }
 

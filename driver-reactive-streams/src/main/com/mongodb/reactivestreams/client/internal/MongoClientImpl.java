@@ -63,7 +63,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static com.mongodb.assertions.Assertions.notNull;
 import static com.mongodb.internal.VisibleForTesting.AccessModifier.PRIVATE;
 import static java.lang.String.format;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 
 /**
@@ -88,7 +87,7 @@ public final class MongoClientImpl implements MongoClient {
             final MongoClientSettings settings,
             final StreamFactoryFactory streamFactoryFactory,
             final AsyncClientExecutor clientExecutor) {
-        this(cluster, mongoDriverInformation, settings, streamFactoryFactory, clientExecutor, null);
+        this(cluster, mongoDriverInformation, settings, streamFactoryFactory, clientExecutor, null, TelemetryStore.NONE);
     }
 
     @VisibleForTesting(otherwise = PRIVATE)
@@ -99,6 +98,20 @@ public final class MongoClientImpl implements MongoClient {
             final StreamFactoryFactory streamFactoryFactory,
             final AsyncClientExecutor clientExecutor,
             @Nullable final OperationExecutor executor) {
+        this(cluster, mongoDriverInformation, settings, streamFactoryFactory, clientExecutor, executor, TelemetryStore.NONE);
+    }
+
+    /**
+     * Creates the client. The telemetry store must be the store that the cluster metadata holds.
+     */
+    MongoClientImpl(
+            final Cluster cluster,
+            final MongoDriverInformation mongoDriverInformation,
+            final MongoClientSettings settings,
+            final StreamFactoryFactory streamFactoryFactory,
+            final AsyncClientExecutor clientExecutor,
+            @Nullable final OperationExecutor executor,
+            final TelemetryStore telemetryStore) {
         notNull("settings", settings);
         notNull("cluster", cluster);
 
@@ -117,7 +130,7 @@ public final class MongoClientImpl implements MongoClient {
         OperationExecutor operationExecutor = executor != null ? executor
                 : new OperationExecutorImpl(this, clientSessionHelper, timeoutSettings, (ReactiveContextProvider) contextProvider,
                 tracingManager);
-        this.telemetryStore = TelemetryStore.create();
+        this.telemetryStore = telemetryStore;
         MongoOperationPublisher<Document> mongoOperationPublisher = new MongoOperationPublisher<>(Document.class,
                 TelemetryCodecRegistry.forClient(settings.getCodecRegistry(),
                         settings.getUuidRepresentation(), telemetryStore),
@@ -127,8 +140,7 @@ public final class MongoClientImpl implements MongoClient {
                 settings.getUuidRepresentation(),
                 settings.getAutoEncryptionSettings(),
                 timeoutSettings,
-                operationExecutor,
-                telemetryStore);
+                operationExecutor);
 
         this.delegate = new MongoClusterImpl(cluster, crypt, operationExecutor, serverSessionPool, clientSessionHelper,
                 mongoOperationPublisher);
@@ -341,6 +353,10 @@ public final class MongoClientImpl implements MongoClient {
     @Override
     public MongoDatabase getDatabase(final String name) {
         return delegate.getDatabase(name);
+    }
+
+    TelemetryStore getTelemetryStore() {
+        return telemetryStore;
     }
 
     @Override

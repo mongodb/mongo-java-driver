@@ -45,7 +45,6 @@ import static org.bson.codecs.configuration.CodecRegistries.fromCodecs;
 import static org.bson.codecs.configuration.CodecRegistries.fromRegistries;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -287,8 +286,8 @@ public class PerClientAttributionCountersTest {
     }
 
     private static final class FeatureHandleHolder {
-        final com.mongodb.FeatureHandle handle;
-        final MongoDriverInformation driverInformation;
+        private final com.mongodb.FeatureHandle handle;
+        private final MongoDriverInformation driverInformation;
 
         FeatureHandleHolder() {
             // The object carries a driver name. An unnamed object is driver-internal and reports on every client.

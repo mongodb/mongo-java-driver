@@ -38,9 +38,6 @@ import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
 import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.lang.Nullable;
-import com.mongodb.FeatureHandle;
-import com.mongodb.MongoDriverInformation;
-import com.mongodb.internal.build.MongoDriverVersion;
 import org.bson.BsonDocument;
 import org.bson.Document;
 import org.bson.UuidRepresentation;
@@ -54,21 +51,12 @@ import java.util.concurrent.TimeUnit;
 import static com.mongodb.MongoNamespace.checkDatabaseNameValidity;
 import static com.mongodb.assertions.Assertions.notNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 /**
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class MongoDatabaseImpl implements MongoDatabase {
 
-    // One unnamed info object per component class. The handles register at class load. The first real use appends the object to the
-    // metadata of the using client, once per component instance. The components use only the public API: register, used,
-    // appendMetadata.
-    static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
-            .driverName(MongoDriverVersion.NAME)
-            .driverVersion(MongoDriverVersion.VERSION)
-            .build();
-    static final FeatureHandle CHANGE_STREAMS_FEATURE = TELEMETRY_INFO.register("changeStreams");
     private final String name;
     @Nullable
     private final MongoClient client;
@@ -108,11 +96,6 @@ public class MongoDatabaseImpl implements MongoDatabase {
         this.timeoutSettings = timeoutSettings;
         this.executor = notNull("executor", executor);
         this.client = client;
-        // Registration and attachment happen at construction. appendMetadata does not mean use: the append is idempotent and logs on
-        // change only.
-        if (client != null) {
-            client.appendMetadata(TELEMETRY_INFO);
-        }
         this.operations = new Operations<>(new MongoNamespace(name, "_ignored"), BsonDocument.class, readPreference,
                 codecRegistry, readConcern, writeConcern, retryWrites, retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
     }
@@ -443,7 +426,7 @@ public class MongoDatabaseImpl implements MongoDatabase {
     }
 
     private void latchChangeStreams() {
-        CHANGE_STREAMS_FEATURE.used();
+        TelemetryCodecRegistry.storeOf(codecRegistry).changeStreamsFeature().used();
     }
 
     private void executeCreateView(@Nullable final ClientSession clientSession, final String viewName, final String viewOn,

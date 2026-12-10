@@ -39,7 +39,6 @@ import com.mongodb.client.result.UpdateResult;
 import com.mongodb.internal.TimeoutContext;
 import com.mongodb.FeatureHandle;
 import com.mongodb.MongoDriverInformation;
-import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
@@ -66,17 +65,14 @@ import static org.bson.codecs.configuration.CodecRegistries.fromRegistries;
 
 final class GridFSBucketImpl implements GridFSBucket {
     private static final int DEFAULT_CHUNKSIZE_BYTES = 255 * 1024;
+    private static final FeatureHandle NO_OP_FEATURE = () -> {
+    };
     private static final String TIMEOUT_MESSAGE = "GridFS operation exceeded the timeout limit.";
-    private static final MongoDriverInformation TELEMETRY_INFO = MongoDriverInformation.builder()
-            .driverName(MongoDriverVersion.NAME)
-            .driverVersion(MongoDriverVersion.VERSION)
-            .build();
-    private static final FeatureHandle GRIDFS_FEATURE = TELEMETRY_INFO.register("gridfs");
-
     private final String bucketName;
     private final int chunkSizeBytes;
     private final MongoCollection<GridFSFile> filesCollection;
     private final MongoCollection<BsonDocument> chunksCollection;
+    private final FeatureHandle gridFsFeature;
     private volatile boolean checkedIndexes;
 
     GridFSBucketImpl(final MongoDatabase database) {
@@ -86,24 +82,46 @@ final class GridFSBucketImpl implements GridFSBucket {
     GridFSBucketImpl(final MongoDatabase database, final String bucketName) {
         this(notNull("bucketName", bucketName), DEFAULT_CHUNKSIZE_BYTES,
                 getFilesCollection(notNull("database", database), bucketName),
-                getChunksCollection(database, bucketName));
-        MongoClient client = database.getClient();
-        // The spec tests build buckets over databases with no client. The check keeps those constructions safe.
-        if (client != null) {
-            client.appendMetadata(TELEMETRY_INFO);
-        }
+                getChunksCollection(database, bucketName),
+                registerGridFsFeature(database.getClient()));
     }
 
     /**
-     * The rewrap constructor. The rewrap keeps the collections of the owning client, and the info object of the component is already
-     * attached, so the constructor appends nothing. Tests use it to build a bucket over mock collections.
+     * Registers the GridFS label for this bucket. The bucket has its own info object and handle. The client keeps one handle for the
+     * label, and the handle of this bucket shares the latch of that one.
+     */
+    private static FeatureHandle registerGridFsFeature(@Nullable final MongoClient client) {
+        MongoDriverInformation info = MongoDriverInformation.builder()
+                .driverName(MongoDriverVersion.NAME)
+                .driverVersion(MongoDriverVersion.VERSION)
+                .build();
+        FeatureHandle handle = info.register("gridfs");
+        // The spec tests build buckets over databases with no client. The check keeps those constructions safe.
+        if (client != null) {
+            client.appendMetadata(info);
+        }
+        return handle;
+    }
+
+    /**
+     * Creates a bucket over collections that have no client. The handle of the bucket does nothing, because no client holds the label.
      */
     GridFSBucketImpl(final String bucketName, final int chunkSizeBytes, final MongoCollection<GridFSFile> filesCollection,
                      final MongoCollection<BsonDocument> chunksCollection) {
+        this(bucketName, chunkSizeBytes, filesCollection, chunksCollection, NO_OP_FEATURE);
+    }
+
+    /**
+     * The rewrap constructor. The rewrap keeps the collections of the owning client, and the handle of the bucket. The handle is already
+     * attached to the client, so the constructor appends nothing.
+     */
+    GridFSBucketImpl(final String bucketName, final int chunkSizeBytes, final MongoCollection<GridFSFile> filesCollection,
+                     final MongoCollection<BsonDocument> chunksCollection, final FeatureHandle gridFsFeature) {
         this.bucketName = notNull("bucketName", bucketName);
         this.chunkSizeBytes = chunkSizeBytes;
         this.filesCollection = notNull("filesCollection", filesCollection);
         this.chunksCollection = notNull("chunksCollection", chunksCollection);
+        this.gridFsFeature = notNull("gridFsFeature", gridFsFeature);
     }
 
     @Override
@@ -138,31 +156,31 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     @Override
     public GridFSBucket withChunkSizeBytes(final int chunkSizeBytes) {
-        return new GridFSBucketImpl(bucketName, chunkSizeBytes, filesCollection, chunksCollection);
+        return new GridFSBucketImpl(bucketName, chunkSizeBytes, filesCollection, chunksCollection, gridFsFeature);
     }
 
     @Override
     public GridFSBucket withReadPreference(final ReadPreference readPreference) {
         return new GridFSBucketImpl(bucketName, chunkSizeBytes, filesCollection.withReadPreference(readPreference),
-                chunksCollection.withReadPreference(readPreference));
+                chunksCollection.withReadPreference(readPreference), gridFsFeature);
     }
 
     @Override
     public GridFSBucket withWriteConcern(final WriteConcern writeConcern) {
         return new GridFSBucketImpl(bucketName, chunkSizeBytes, filesCollection.withWriteConcern(writeConcern),
-                chunksCollection.withWriteConcern(writeConcern));
+                chunksCollection.withWriteConcern(writeConcern), gridFsFeature);
     }
 
     @Override
     public GridFSBucket withReadConcern(final ReadConcern readConcern) {
         return new GridFSBucketImpl(bucketName, chunkSizeBytes, filesCollection.withReadConcern(readConcern),
-                chunksCollection.withReadConcern(readConcern));
+                chunksCollection.withReadConcern(readConcern), gridFsFeature);
     }
 
     @Override
     public GridFSBucket withTimeout(final long timeout, final TimeUnit timeUnit) {
         return new GridFSBucketImpl(bucketName, chunkSizeBytes, filesCollection.withTimeout(timeout, timeUnit),
-                chunksCollection.withTimeout(timeout, timeUnit));
+                chunksCollection.withTimeout(timeout, timeUnit), gridFsFeature);
     }
 
     @Override
@@ -215,7 +233,7 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     private GridFSUploadStream createGridFSUploadStream(@Nullable final ClientSession clientSession, final BsonValue id,
                                                         final String filename, final GridFSUploadOptions options) {
-        GRIDFS_FEATURE.used();
+        gridFsFeature.used();
         Timeout operationTimeout = startTimeout();
         notNull("options", options);
         Integer chunkSizeBytes = options.getChunkSizeBytes();
@@ -346,7 +364,7 @@ final class GridFSBucketImpl implements GridFSBucket {
 
     private GridFSDownloadStream createGridFSDownloadStream(@Nullable final ClientSession clientSession, final GridFSFile gridFSFile,
                                                             @Nullable final Timeout operationTimeout) {
-        GRIDFS_FEATURE.used();
+        gridFsFeature.used();
         return new GridFSDownloadStreamImpl(clientSession, gridFSFile, chunksCollection, operationTimeout);
     }
 
@@ -418,13 +436,13 @@ final class GridFSBucketImpl implements GridFSBucket {
     }
 
     private GridFSFindIterable createGridFSFindIterable(@Nullable final ClientSession clientSession, @Nullable final Bson filter) {
-        GRIDFS_FEATURE.used();
+        gridFsFeature.used();
         return new GridFSFindIterableImpl(createFindIterable(clientSession, filter, startTimeout()));
     }
 
     private GridFSFindIterable createGridFSFindIterable(@Nullable final ClientSession clientSession, @Nullable final Bson filter,
                                                         @Nullable final Timeout operationTimeout) {
-        GRIDFS_FEATURE.used();
+        gridFsFeature.used();
         return new GridFSFindIterableImpl(createFindIterable(clientSession, filter, operationTimeout));
     }
 

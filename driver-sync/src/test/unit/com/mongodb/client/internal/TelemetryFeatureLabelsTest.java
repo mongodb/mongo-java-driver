@@ -16,13 +16,6 @@
 
 package com.mongodb.client.internal;
 
-import com.mongodb.client.ClientSession;
-import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
-import com.mongodb.client.gridfs.GridFSBucket;
-import com.mongodb.client.gridfs.GridFSBuckets;
-import com.mongodb.client.model.vault.EncryptOptions;
-import com.mongodb.client.vault.ClientEncryption;
 import com.mongodb.ClientEncryptionSettings;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.client.ClientSession;
@@ -54,10 +47,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The driver-internal feature labels. Every label rides the single public registration path: the call sites hold a handle on the
- * shared driver-internal info object, and the latch site appends that object to the client metadata of the using client. A label
- * reports only on clients that really used the feature. The transaction bodies carry no operation, so the tests need no
- * transaction-capable server. The latch sites are client-side.
+ * The driver-internal feature labels. The client metadata creates the changeStreams, coreTxn and convTxn handles of its client, once,
+ * and the client store holds them. The GridFS bucket and the client encryption register their own label, and the client appends the
+ * info object of the component. A label reports only on clients that really used the feature. The transaction bodies carry no
+ * operation, so the tests need no transaction-capable server. The latch sites are client-side.
  */
 // The class runs in method order. The construction-attachment tests run first, so the process latches are still clean and their
 // empty-label assertions are exact.
@@ -69,9 +62,8 @@ public class TelemetryFeatureLabelsTest {
         return TelemetrySamplerDemoBackgroundJob.latchedLabels(metadata);
     }
 
-    // The internal handles live on one shared info object, and a latch never clears. A fresh client captures no info object, so the
-    // empty assertions below are exact. A client that used a feature captures the shared object, so its line lists every latched
-    // internal label of the process. The positive assertions check membership, not the size of the latched subset.
+    // The internal handles belong to one client, and a latch never clears. A fresh client has no latched label, so the empty assertions
+    // below are exact. The positive assertions check membership of the label in the list of the client.
 
     @Test
     public void aWatchCallLatchesChangeStreams() {
@@ -182,15 +174,15 @@ public class TelemetryFeatureLabelsTest {
     }
 
     @Test
-    public void theUnnamedEntryIsAttachedOncePerClientList() {
+    public void watchCallsAddNoListEntry() {
         try (MongoClient client = MongoClients.create()) {
+            ClientMetadata metadata = ((MongoClientImpl) client).getCluster().getClientMetadata();
+            int before = metadata.readDriverInformationList(List::size);
             client.getDatabase("db").getCollection("coll").watch();
             client.getDatabase("db").watch();
             client.watch();
-            // The components append at construction. The value dedup keeps one unnamed entry, next to the initial entry and the
-            // client entry. The merge-clone keeps the size stable across the appends.
-            ClientMetadata metadata = ((MongoClientImpl) client).getCluster().getClientMetadata();
-            assertEquals(3, (int) metadata.readDriverInformationList(List::size));
+            // The watch calls latch the changeStreams handle of the client. They append no entry, so the list keeps its size.
+            assertEquals(before, (int) metadata.readDriverInformationList(List::size));
         }
     }
 
@@ -248,5 +240,67 @@ public class TelemetryFeatureLabelsTest {
             }
             assertEquals(List.of(), labels(client));
         }
+    }
+
+    @Test
+    public void manySessionsDoNotGrowTheHandleList() {
+        try (MongoClient client = MongoClients.create()) {
+            ClientMetadata metadata = ((MongoClientImpl) client).getCluster().getClientMetadata();
+            int before = metadata.readDriverInformationList(List::size);
+            for (int i = 0; i < 100; i++) {
+                try (ClientSession session = client.startSession()) {
+                    session.startTransaction();
+                    session.abortTransaction();
+                }
+            }
+            assertEquals(before, (int) metadata.readDriverInformationList(List::size));
+            assertTrue(labels(client).contains("coreTxn"));
+        }
+    }
+
+    @Test
+    public void handshakeDriverNameIsUnchangedAfterGetDatabase() {
+        try (MongoClient client = MongoClients.create()) {
+            ClientMetadata metadata = ((MongoClientImpl) client).getCluster().getClientMetadata();
+            String before = driverName(metadata);
+            client.getDatabase("db");
+            assertEquals(before, driverName(metadata));
+        }
+    }
+
+    @Test
+    public void aTransactionOnOneClientDoesNotMarkTheOtherClient() {
+        try (MongoClient clientA = MongoClients.create(); MongoClient clientB = MongoClients.create()) {
+            try (ClientSession session = clientA.startSession()) {
+                session.withTransaction(() -> null);
+                session.startTransaction();
+                session.abortTransaction();
+            }
+            assertTrue(labels(clientA).containsAll(List.of("convTxn", "coreTxn")));
+            assertEquals(List.of(), labels(clientB));
+        }
+    }
+
+    @Test
+    public void twoBucketsOfOneClientShareTheLatchOfTheLabel() {
+        try (MongoClient client = MongoClients.create()) {
+            ClientMetadata metadata = ((MongoClientImpl) client).getCluster().getClientMetadata();
+            GridFSBucket first = GridFSBuckets.create(client.getDatabase("db"));
+            int entriesAfterFirst = metadata.readDriverInformationList(List::size);
+            GridFSBucket second = GridFSBuckets.create(client.getDatabase("db"));
+            // The second bucket adds no entry and no handle, because the client already has the label.
+            assertEquals(entriesAfterFirst, (int) metadata.readDriverInformationList(List::size));
+            assertEquals(1, (int) metadata.readDriverInformationList(list -> list.stream()
+                    .filter(entry -> MongoDriverVersion.NAME.equals(entry.getDriverName()) && entry.getDriverPlatform() == null)
+                    .mapToInt(entry -> entry.getTelemetryHandles().size()).sum()));
+            assertEquals(List.of(), labels(client));
+            second.find();
+            assertEquals(List.of("gridfs"), labels(client));
+            assertTrue(first != second);
+        }
+    }
+
+    private static String driverName(final ClientMetadata metadata) {
+        return metadata.getBsonDocument().getDocument("driver").getString("name").getValue();
     }
 }
