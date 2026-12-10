@@ -34,6 +34,8 @@ import org.reactivestreams.Subscriber;
 import reactor.core.publisher.Mono;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -119,18 +121,42 @@ public abstract class BatchCursorPublisher<T> implements Publisher<T> {
     }
 
     public Publisher<T> first() {
-        return batchCursor(this::asReadOperationFirst)
-                .flatMap(batchCursor -> {
-                    batchCursor.setBatchSize(1);
-                    return Mono.from(batchCursor.next())
-                            .doOnTerminate(batchCursor::close)
-                            .flatMap(results -> {
-                                if (results == null || results.isEmpty()) {
-                                    return Mono.empty();
-                                }
-                                return Mono.fromCallable(() -> results.get(0));
-                            });
-                });
+        return Mono.create(sink -> {
+            AtomicBoolean cancelled = new AtomicBoolean();
+            AtomicReference<BatchCursor<T>> cursor = new AtomicReference<>();
+            sink.onCancel(() -> {
+                cancelled.set(true);
+                BatchCursor<T> batchCursor = cursor.get();
+                if (batchCursor != null) {
+                    batchCursor.close();
+                }
+            });
+            // Not cancelled with the sink, so that a cursor created after a cancellation is still received and closed
+            batchCursor(this::asReadOperationFirst)
+                    .contextWrite(sink.contextView())
+                    .subscribe(batchCursor -> {
+                        cursor.set(batchCursor);
+                        if (cancelled.get()) {
+                            batchCursor.close();
+                            return;
+                        }
+                        batchCursor.setBatchSize(1);
+                        Mono.from(batchCursor.next())
+                                .contextWrite(sink.contextView())
+                                .doOnTerminate(batchCursor::close)
+                                .subscribe(results -> {
+                                    if (results == null || results.isEmpty()) {
+                                        sink.success();
+                                    } else {
+                                        sink.success(results.get(0));
+                                    }
+                                }, sink::error, sink::success);
+                    }, sink::error, () -> {
+                        if (cursor.get() == null) {
+                            sink.success();
+                        }
+                    });
+        });
     }
 
     /**

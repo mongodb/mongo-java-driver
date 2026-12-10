@@ -22,6 +22,7 @@ import com.mongodb.client.result.InsertOneResult;
 import com.mongodb.event.CommandEvent;
 import com.mongodb.event.CommandStartedEvent;
 import com.mongodb.internal.connection.TestCommandListener;
+import com.mongodb.reactivestreams.client.ChangeStreamPublisher;
 import com.mongodb.reactivestreams.client.FindPublisher;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoClients;
@@ -40,6 +41,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.reactivestreams.Publisher;
@@ -304,6 +307,24 @@ public class BatchCursorFluxTest {
         Mono.from(collection.drop()).block(TIMEOUT_DURATION);
         subscriber.assertTerminalEvent();
         subscriber.assertNoErrors();
+    }
+
+    @ParameterizedTest(name = "first: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("Cancelling a subscription right away kills the cursor")
+    void cancellingSubscriptionKillsCursor(final boolean first) throws Exception {
+        assumeTrue(isReplicaSet());
+        TestCommandListener listener = new TestCommandListener();
+        try (MongoClient mongoClient = MongoClients.create(getMongoClientBuilderFromConnectionString().addCommandListener(listener).build())) {
+            ChangeStreamPublisher<Document> publisher = mongoClient.getDatabase(getDefaultDatabaseName())
+                    .getCollection(collection.getNamespace().getCollectionName()).watch();
+            if (first) {
+                Mono.from(publisher.first()).subscribe().dispose();
+            } else {
+                Flux.from(publisher).subscribe().dispose();
+            }
+            listener.waitForEvents(CommandStartedEvent.class, event -> event.getCommandName().equals("killCursors"), 1);
+        }
     }
 
     @Test
