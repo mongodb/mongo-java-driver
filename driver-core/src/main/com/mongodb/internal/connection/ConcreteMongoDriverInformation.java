@@ -20,6 +20,7 @@ import com.mongodb.MongoDriverInformation;
 import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.internal.client.DriverInformation;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -30,6 +31,12 @@ import static com.mongodb.assertions.Assertions.notNull;
 import static java.lang.String.format;
 import static java.lang.System.getProperty;
 
+/**
+ * The concrete driver information. The client metadata of a client copies the entries of this class into its list, and the feature
+ * handles of the telemetry POC live on the entries. The class keeps its role in the handshake builder chain.
+ * <p>
+ * This class is not part of the public API and may be removed or changed at any time.
+ */
 public final class ConcreteMongoDriverInformation extends MongoDriverInformation {
     public static final DriverInformation INITIAL_DRIVER_INFORMATION =
             new DriverInformation(MongoDriverVersion.NAME, MongoDriverVersion.VERSION,
@@ -39,7 +46,17 @@ public final class ConcreteMongoDriverInformation extends MongoDriverInformation
     private final List<DriverInformation> driverInformationList;
 
     public ConcreteMongoDriverInformation(final List<DriverInformation> driverInformation) {
-        this.driverInformationList = notNull("driverInformation", driverInformation);
+        // The class owns a private mutable copy. The register path can add one entry, and no caller can mutate the list.
+        this.driverInformationList = new ArrayList<>(notNull("driverInformation", driverInformation));
+    }
+
+    /**
+     * Adds one entry. The register path uses this method when the list is empty, so a handle always has an entry to live on.
+     *
+     * @param entry the entry to add
+     */
+    public void addEntry(final DriverInformation entry) {
+        driverInformationList.add(entry);
     }
 
     @Override
@@ -58,7 +75,7 @@ public final class ConcreteMongoDriverInformation extends MongoDriverInformation
     }
 
     public List<DriverInformation> getDriverInformationList() {
-        return driverInformationList;
+        return Collections.unmodifiableList(driverInformationList);
     }
 
     private List<String> getDriverField(final Function<DriverInformation, String> fieldSupplier) {

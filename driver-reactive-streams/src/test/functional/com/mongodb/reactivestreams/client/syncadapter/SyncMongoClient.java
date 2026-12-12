@@ -166,7 +166,7 @@ public class SyncMongoClient implements MongoClient {
         this.connectionPoolCounter = new ConnectionPoolCounter();
         builder.applyToConnectionPoolSettings(b -> b.addConnectionPoolListener(connectionPoolCounter));
         this.wrapped = InternalMongoClients.create(builder.build(), mongoDriverInformation, internalSettings);
-        this.delegate = new SyncMongoCluster(wrapped);
+        this.delegate = new SyncMongoCluster(wrapped, this);
     }
 
     public com.mongodb.reactivestreams.client.MongoClient getWrapped() {

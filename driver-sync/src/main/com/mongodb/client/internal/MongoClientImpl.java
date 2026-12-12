@@ -45,6 +45,8 @@ import com.mongodb.internal.diagnostics.logging.Logger;
 import com.mongodb.internal.diagnostics.logging.Loggers;
 import com.mongodb.internal.session.ServerSessionPool;
 import com.mongodb.internal.observability.micrometer.TracingManager;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
@@ -60,7 +62,6 @@ import static com.mongodb.assertions.Assertions.notNull;
 import static com.mongodb.client.internal.Crypts.createCrypt;
 import static com.mongodb.internal.VisibleForTesting.AccessModifier.PRIVATE;
 import static java.lang.String.format;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 /**
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
@@ -70,6 +71,7 @@ public final class MongoClientImpl implements MongoClient {
 
     private final MongoClientSettings settings;
     private final MongoDriverInformation mongoDriverInformation;
+    private final TelemetryStore telemetryStore;
     private final MongoClusterImpl delegate;
     private final AtomicBoolean closed;
     private final StreamFactoryFactory streamFactoryFactory;
@@ -81,7 +83,7 @@ public final class MongoClientImpl implements MongoClient {
             final MongoClientSettings settings,
             final StreamFactoryFactory streamFactoryFactory,
             final AsyncClientExecutor clientExecutor) {
-        this(cluster, mongoDriverInformation, settings, streamFactoryFactory, clientExecutor, null);
+        this(cluster, mongoDriverInformation, settings, streamFactoryFactory, clientExecutor, null, TelemetryStore.NONE);
     }
 
     @VisibleForTesting(otherwise = PRIVATE)
@@ -92,6 +94,21 @@ public final class MongoClientImpl implements MongoClient {
             final StreamFactoryFactory streamFactoryFactory,
             final AsyncClientExecutor clientExecutor,
             @Nullable final OperationExecutor operationExecutor) {
+        this(cluster, mongoDriverInformation, settings, streamFactoryFactory, clientExecutor, operationExecutor, TelemetryStore.NONE);
+    }
+
+    /**
+     * Creates the client. The telemetry store must be the store that the cluster metadata holds, so that the counters and the driver
+     * feature labels of the client are the same.
+     */
+    public MongoClientImpl(
+            final Cluster cluster,
+            final MongoDriverInformation mongoDriverInformation,
+            final MongoClientSettings settings,
+            final StreamFactoryFactory streamFactoryFactory,
+            final AsyncClientExecutor clientExecutor,
+            @Nullable final OperationExecutor operationExecutor,
+            final TelemetryStore telemetryStore) {
 
         this.streamFactoryFactory = streamFactoryFactory;
         this.clientExecutor = clientExecutor;
@@ -103,8 +120,12 @@ public final class MongoClientImpl implements MongoClient {
                     + SynchronousContextProvider.class.getName() + " when using the synchronous driver");
         }
 
+        this.telemetryStore = telemetryStore;
+
         this.delegate = new MongoClusterImpl(autoEncryptionSettings, cluster,
-                                             withUuidRepresentation(settings.getCodecRegistry(), settings.getUuidRepresentation()),
+                                             TelemetryCodecRegistry.forClient(settings.getCodecRegistry(),
+                                                     settings.getUuidRepresentation(), telemetryStore),
+                                             telemetryStore,
                                              (SynchronousContextProvider) settings.getContextProvider(),
                                              autoEncryptionSettings == null ? null : createCrypt(settings, autoEncryptionSettings), this,
                                              operationExecutor, settings.getReadConcern(), settings.getReadPreference(),
@@ -148,8 +169,11 @@ public final class MongoClientImpl implements MongoClient {
     @Override
     public void appendMetadata(final MongoDriverInformation mongoDriverInformation) {
         ClientMetadata clientMetadata = getCluster().getClientMetadata();
-        clientMetadata.append(mongoDriverInformation);
-        LOGGER.info(format("MongoClient metadata has been updated to %s", clientMetadata.getBsonDocument()));
+        // The log rides the change only. The telemetry components call appendMetadata once per component instance, so the calls are
+        // rare but not once per process.
+        if (clientMetadata.append(mongoDriverInformation)) {
+            LOGGER.info(format("MongoClient metadata has been updated to %s", clientMetadata.getBsonDocument()));
+        }
     }
 
     @Override

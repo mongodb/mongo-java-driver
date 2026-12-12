@@ -36,27 +36,28 @@ class GridFSBucketsSpecification extends Specification {
     def 'should create a GridFSBucket with default bucket name'() {
         given:
         def database = new MongoDatabaseImpl('db', Stub(CodecRegistry), Stub(ReadPreference), Stub(WriteConcern), false, true, null,
-                readConcern, JAVA_LEGACY, null, ClusterFixture.TIMEOUT_SETTINGS, Stub(OperationExecutor))
+                readConcern, JAVA_LEGACY, null, ClusterFixture.TIMEOUT_SETTINGS, Stub(OperationExecutor), null)
 
         when:
         def gridFSBucket = GridFSBuckets.create(database)
 
         then:
-        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database))
+        // The feature handle is per bucket instance, so it is not part of the comparison.
+        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database), ['gridFsFeature'])
     }
 
 
     def 'should create a GridFSBucket with custom bucket name'() {
         given:
         def database = new MongoDatabaseImpl('db', Stub(CodecRegistry), Stub(ReadPreference), Stub(WriteConcern), false, true, null,
-                readConcern, JAVA_LEGACY, null, ClusterFixture.TIMEOUT_SETTINGS, Stub(OperationExecutor))
+                readConcern, JAVA_LEGACY, null, ClusterFixture.TIMEOUT_SETTINGS, Stub(OperationExecutor), null)
         def customName = 'custom'
 
         when:
         def gridFSBucket = GridFSBuckets.create(database, customName)
 
         then:
-        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database, customName))
+        expect gridFSBucket, isTheSameAs(new GridFSBucketImpl(database, customName), ['gridFsFeature'])
     }
 
 }

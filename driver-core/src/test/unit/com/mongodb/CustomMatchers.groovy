@@ -63,7 +63,9 @@ class CustomMatchers {
             def actualPropertyValue = it.get(actual)
             def expectedPropertyValue = it.get(expected)
 
-            if (nominallyTheSame(it.name)) {
+            if (isTelemetryCodecRegistry(it.name, actualPropertyValue, expectedPropertyValue)) {
+                return true
+            } else if (nominallyTheSame(it.name)) {
                 return actualPropertyValue.class == expectedPropertyValue.class
             } else if (actualPropertyValue != expectedPropertyValue) {
                 if ([actualPropertyValue, expectedPropertyValue].contains(null)
@@ -105,7 +107,9 @@ class CustomMatchers {
             it.setAccessible(true)
             def actualPropertyValue = it.get(actual)
             def expectedPropertyValue = it.get(expected)
-            if (nominallyTheSame(it.name)) {
+            if (isTelemetryCodecRegistry(it.name, actualPropertyValue, expectedPropertyValue)) {
+                return true
+            } else if (nominallyTheSame(it.name)) {
                 if (actualPropertyValue.class != expectedPropertyValue.class) {
                     description.appendText("different classes in $it.name :" +
                             " ${expectedPropertyValue.class.name} != ${actualPropertyValue.class.name}, ")
@@ -146,7 +150,16 @@ class CustomMatchers {
     }
 
 
+    // A client codec registry is wrapped with the telemetry store of its client. The wrapper holds per-client counters, so the registry
+    // is not compared field by field.
+    static isTelemetryCodecRegistry(String propertyName, Object actualValue, Object expectedValue) {
+        propertyName == 'codecRegistry'
+                && (actualValue instanceof com.mongodb.internal.telemetry.TelemetryCodecRegistry
+                    || expectedValue instanceof com.mongodb.internal.telemetry.TelemetryCodecRegistry)
+    }
+
     static nominallyTheSame(String propertyName ) {
-        propertyName in ['decoder', 'executor']
+        // The telemetry guard is per-instance mutable state, not an attribute of the value.
+        propertyName in ['decoder', 'executor', 'telemetryAppended']
     }
 }

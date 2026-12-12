@@ -65,7 +65,7 @@ class GridFSBucketSpecification extends Specification {
     def database = databaseWithExecutor(Stub(OperationExecutor))
     def databaseWithExecutor(OperationExecutor executor) {
         new MongoDatabaseImpl('test', registry, primary(), WriteConcern.ACKNOWLEDGED, false, false, null, readConcern,
-                JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
     }
 
     def 'should return the correct bucket name'() {
@@ -162,7 +162,7 @@ class GridFSBucketSpecification extends Specification {
         def database = new MongoDatabaseImpl('test', fromProviders(new DocumentCodecProvider()), secondary(), WriteConcern.ACKNOWLEDGED,
                 false, false, null, readConcern, JAVA_LEGACY, null,
                 new TimeoutSettings(0, 0, 0, null, 0),
-                new TestOperationExecutor([]))
+                new TestOperationExecutor([]), null)
 
         when:
         def gridFSBucket = new GridFSBucketImpl(database)

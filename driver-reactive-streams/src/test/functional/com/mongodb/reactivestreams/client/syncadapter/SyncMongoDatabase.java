@@ -25,7 +25,9 @@ import com.mongodb.client.ClientSession;
 import com.mongodb.client.ListCollectionNamesIterable;
 import com.mongodb.client.ListCollectionsIterable;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.lang.Nullable;
 import com.mongodb.client.model.CreateCollectionOptions;
 import com.mongodb.client.model.CreateViewOptions;
 import org.bson.Document;
@@ -42,9 +44,17 @@ import static java.util.Objects.requireNonNull;
 
 public class SyncMongoDatabase implements MongoDatabase {
     private final com.mongodb.reactivestreams.client.MongoDatabase wrapped;
+    @Nullable
+    private final MongoClient client;
 
-    SyncMongoDatabase(final com.mongodb.reactivestreams.client.MongoDatabase wrapped) {
+    SyncMongoDatabase(final com.mongodb.reactivestreams.client.MongoDatabase wrapped, @Nullable final MongoClient client) {
         this.wrapped = wrapped;
+        this.client = client;
+    }
+
+    @Override
+    public MongoClient getClient() {
+        return client;
     }
 
     public com.mongodb.reactivestreams.client.MongoDatabase getWrapped() {
@@ -83,27 +93,27 @@ public class SyncMongoDatabase implements MongoDatabase {
 
     @Override
     public MongoDatabase withCodecRegistry(final CodecRegistry codecRegistry) {
-        return new SyncMongoDatabase(wrapped.withCodecRegistry(codecRegistry));
+        return new SyncMongoDatabase(wrapped.withCodecRegistry(codecRegistry), client);
     }
 
     @Override
     public MongoDatabase withReadPreference(final ReadPreference readPreference) {
-        return new SyncMongoDatabase(wrapped.withReadPreference(readPreference));
+        return new SyncMongoDatabase(wrapped.withReadPreference(readPreference), client);
     }
 
     @Override
     public MongoDatabase withWriteConcern(final WriteConcern writeConcern) {
-        return new SyncMongoDatabase(wrapped.withWriteConcern(writeConcern));
+        return new SyncMongoDatabase(wrapped.withWriteConcern(writeConcern), client);
     }
 
     @Override
     public MongoDatabase withReadConcern(final ReadConcern readConcern) {
-        return new SyncMongoDatabase(wrapped.withReadConcern(readConcern));
+        return new SyncMongoDatabase(wrapped.withReadConcern(readConcern), client);
     }
 
     @Override
     public MongoDatabase withTimeout(final long timeout, final TimeUnit timeUnit) {
-        return new SyncMongoDatabase(wrapped.withTimeout(timeout, timeUnit));
+        return new SyncMongoDatabase(wrapped.withTimeout(timeout, timeUnit), client);
     }
 
     @Override

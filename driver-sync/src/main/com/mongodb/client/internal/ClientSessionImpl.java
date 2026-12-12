@@ -39,9 +39,11 @@ import com.mongodb.internal.operation.WriteConcernHelper;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.session.BaseClientSessionImpl;
 import com.mongodb.internal.session.ServerSessionPool;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.time.ExponentialBackoff;
 import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
+import com.mongodb.FeatureHandle;
 
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -70,14 +72,20 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
     @Nullable
     private final Integer maxAdaptiveRetriesSetting;
     private TransactionSpan transactionSpan = null;
+    // The handles of the client store. The session only marks them used. It registers nothing and appends nothing.
+    private final FeatureHandle coreTxnFeature;
+    private final FeatureHandle convTxnFeature;
 
 
     ClientSessionImpl(final ServerSessionPool serverSessionPool, final Object originator, final ClientSessionOptions options,
-            final OperationExecutor operationExecutor, final TracingManager tracingManager, @Nullable final Integer maxAdaptiveRetriesSetting) {
+            final OperationExecutor operationExecutor, final TracingManager tracingManager,
+            @Nullable final Integer maxAdaptiveRetriesSetting, final TelemetryStore telemetryStore) {
         super(serverSessionPool, originator, options);
         this.operationExecutor = operationExecutor;
         this.tracingManager = tracingManager;
         this.maxAdaptiveRetriesSetting = maxAdaptiveRetriesSetting;
+        this.coreTxnFeature = telemetryStore.coreTxnFeature();
+        this.convTxnFeature = telemetryStore.convTxnFeature();
     }
 
     @Override
@@ -126,6 +134,7 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
 
     @Override
     public void startTransaction(final TransactionOptions transactionOptions) {
+        coreTxnFeature.used();
         startTransaction(transactionOptions, createTimeoutContext(transactionOptions));
     }
 
@@ -274,6 +283,7 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
 
     @Override
     public <T> T withTransaction(final TransactionBody<T> transactionBody, final TransactionOptions options) {
+        convTxnFeature.used();
         notNull("transactionBody", transactionBody);
         TimeoutContext withTransactionTimeoutContext = createTimeoutContext(options);
         boolean timeoutMsConfigured = withTransactionTimeoutContext.hasTimeoutMS();

@@ -75,3 +75,18 @@ configureJarManifest {
             )
             .joinToString(",")
 }
+
+// Runs the instrumentation POC demo. One command: ./gradlew :driver-sync:telemetryPocDemo. Stop
+// it with Ctrl+C.
+// The task forwards the mongodb.telemetryPoc system properties, for example the sample interval.
+val telemetryPocDemo by
+    tasks.registering(JavaExec::class) {
+        description = "Runs the instrumentation POC demo against a local mongod."
+        group = "verification"
+        mainClass.set("com.mongodb.InstrumentationPocDemo")
+        classpath = sourceSets.test.get().runtimeClasspath
+        standardInput = System.`in`
+        System.getProperties()
+            .filterKeys { it.toString().startsWith("mongodb.telemetryPoc") }
+            .forEach { key, value -> systemProperty(key.toString(), value) }
+    }

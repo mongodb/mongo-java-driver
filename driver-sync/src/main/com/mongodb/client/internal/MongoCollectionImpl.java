@@ -66,6 +66,8 @@ import com.mongodb.internal.client.model.changestream.ChangeStreamLevel;
 import com.mongodb.internal.operation.IndexHelper;
 import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.WriteOperation;
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
@@ -87,9 +89,9 @@ import static com.mongodb.internal.bulk.WriteRequest.Type.REPLACE;
 import static com.mongodb.internal.bulk.WriteRequest.Type.UPDATE;
 import static java.util.Collections.singletonList;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
+
     private final MongoNamespace namespace;
     private final Class<TDocument> documentClass;
     private final ReadPreference readPreference;
@@ -112,7 +114,8 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
             final ReadPreference readPreference, final WriteConcern writeConcern,
             final boolean retryWrites, final boolean retryReads, @Nullable final Integer maxAdaptiveRetriesSetting,
             final ReadConcern readConcern, final UuidRepresentation uuidRepresentation,
-            @Nullable final AutoEncryptionSettings autoEncryptionSettings, final TimeoutSettings timeoutSettings, final OperationExecutor executor) {
+            @Nullable final AutoEncryptionSettings autoEncryptionSettings, final TimeoutSettings timeoutSettings,
+            final OperationExecutor executor) {
         this.namespace = notNull("namespace", namespace);
         this.documentClass = notNull("documentClass", documentClass);
         this.codecRegistry = notNull("codecRegistry", codecRegistry);
@@ -176,7 +179,9 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
 
     @Override
     public MongoCollection<TDocument> withCodecRegistry(final CodecRegistry codecRegistry) {
-        return new MongoCollectionImpl<>(namespace, documentClass, withUuidRepresentation(codecRegistry, uuidRepresentation),
+        // The rewrap keeps the store of the current client. The current registry is the wrapper of this collection's client.
+        return new MongoCollectionImpl<>(namespace, documentClass, TelemetryCodecRegistry.forClient(codecRegistry, uuidRepresentation,
+                        TelemetryCodecRegistry.storeOf(this.codecRegistry)),
                 readPreference, writeConcern,
                 retryWrites, retryReads, maxAdaptiveRetriesSetting,
                 readConcern, uuidRepresentation, autoEncryptionSettings, timeoutSettings, executor);
@@ -412,8 +417,13 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
     private <TResult> ChangeStreamIterable<TResult> createChangeStreamIterable(@Nullable final ClientSession clientSession,
                                                                                final List<? extends Bson> pipeline,
                                                                                final Class<TResult> resultClass) {
+        latchChangeStreams();
         return new ChangeStreamIterableImpl<>(clientSession, namespace, codecRegistry, readPreference, readConcern, executor,
                 pipeline, resultClass, ChangeStreamLevel.COLLECTION, retryReads, maxAdaptiveRetriesSetting, timeoutSettings);
+    }
+
+    private void latchChangeStreams() {
+        TelemetryCodecRegistry.storeOf(codecRegistry).changeStreamsFeature().used();
     }
 
     @SuppressWarnings("deprecation")
@@ -479,6 +489,7 @@ class MongoCollectionImpl<TDocument> implements MongoCollection<TDocument> {
                                              final List<? extends WriteModel<? extends TDocument>> requests,
                                              final BulkWriteOptions options) {
         notNull("requests", requests);
+        TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.BULK_WRITE_COLLECTION);
         return getExecutor(timeoutSettings)
                 .execute(operations.bulkWrite(requests, options), readConcern, clientSession);
     }
