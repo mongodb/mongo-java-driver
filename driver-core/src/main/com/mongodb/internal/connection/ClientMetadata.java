@@ -120,6 +120,7 @@ public class ClientMetadata {
 
         // optional fields:
         FaasEnvironment faasEnvironment =  getFaasEnvironment();
+        String agent = AgentEnvironment.getAgent();
         ClientMetadata.ContainerRuntime containerRuntime = ClientMetadata.ContainerRuntime.determineExecutionContainer();
         ClientMetadata.Orchestrator orchestrator = ClientMetadata.Orchestrator.determineExecutionOrchestrator();
 
@@ -130,6 +131,7 @@ public class ClientMetadata {
         tryWithLimit(clientMetadata, d -> putAtPath(d, "os.version", getProperty("os.version", "unknown")));
 
         tryWithLimit(clientMetadata, d -> putAtPath(d, "env.name", faasEnvironment.getName()));
+        tryWithLimit(clientMetadata, d -> putAtPath(d, "env.agent", agent));
         tryWithLimit(clientMetadata, d -> putAtPath(d, "env.timeout_sec", faasEnvironment.getTimeoutSec()));
         tryWithLimit(clientMetadata, d -> putAtPath(d, "env.memory_mb", faasEnvironment.getMemoryMb()));
         tryWithLimit(clientMetadata, d -> putAtPath(d, "env.region", faasEnvironment.getRegion()));
