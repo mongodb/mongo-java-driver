@@ -27,6 +27,7 @@ import com.mongodb.observability.micrometer.MongodbObservationContext;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationConvention;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.ObservationView;
 import org.bson.BsonDocument;
 import org.bson.BsonReader;
 import org.bson.json.JsonMode;
@@ -36,6 +37,7 @@ import org.bson.json.JsonWriterSettings;
 import java.io.StringWriter;
 
 import static com.mongodb.internal.VisibleForTesting.AccessModifier.PRIVATE;
+import static com.mongodb.observability.micrometer.MongodbObservation.MONGODB_TRANSACTION;
 import static com.mongodb.internal.observability.micrometer.TracingManager.ENV_OBSERVABILITY_QUERY_TEXT_MAX_LENGTH;
 import static com.mongodb.internal.EnvironmentProvider.getEnv;
 import static java.util.Optional.ofNullable;
@@ -371,6 +373,27 @@ public class MicrometerTracer implements Tracer {
         @Override
         public TraceContext context() {
             return new MicrometerTraceContext(observation);
+        }
+
+        @Override
+        @Nullable
+        public TraceContext parentContext() {
+            ObservationView parent = observation.getContext().getParentObservation();
+            return parent instanceof Observation ? new MicrometerTraceContext((Observation) parent) : null;
+        }
+
+        @Override
+        @Nullable
+        public TraceContext transactionContext() {
+            ObservationView parent = observation.getContext().getParentObservation();
+            if (!(parent instanceof Observation)) {
+                return null;
+            }
+            Observation.ContextView parentContext = parent.getContextView();
+            return parentContext instanceof MongodbObservationContext
+                    && ((MongodbObservationContext) parentContext).getObservationType() == MONGODB_TRANSACTION
+                    ? new MicrometerTraceContext((Observation) parent)
+                    : null;
         }
 
         @Override

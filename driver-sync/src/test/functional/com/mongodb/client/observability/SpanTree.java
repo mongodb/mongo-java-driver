@@ -152,10 +152,7 @@ public class SpanTree {
             final BiConsumer<BsonValue, BsonValue> valueMatcher,
             final boolean ignoreExtraSpans) {
         if (ignoreExtraSpans) {
-            // remove from the reported spans all the nodes that are not expected
-            reportedSpans.roots.removeIf(node ->
-                    expectedSpans.roots.stream().noneMatch(expectedNode -> expectedNode.getName().equalsIgnoreCase(node.getName()))
-            );
+            removeUnexpectedSpans(reportedSpans.roots, expectedSpans.roots);
         }
 
         // check that we have the same root spans
@@ -167,8 +164,17 @@ public class SpanTree {
         }
 
         for (int i = 0; i < reportedSpans.roots.size(); i++) {
-            assertValid(reportedSpans.roots.get(i), expectedSpans.roots.get(i), valueMatcher);
+            assertValid(reportedSpans.roots.get(i), expectedSpans.roots.get(i), valueMatcher, ignoreExtraSpans);
         }
+    }
+
+    /**
+     * Removes from the reported spans all the spans whose name matches none of the expected spans.
+     */
+    private static void removeUnexpectedSpans(final List<SpanNode> reportedSpans, final List<SpanNode> expectedSpans) {
+        reportedSpans.removeIf(node ->
+                expectedSpans.stream().noneMatch(expectedNode -> expectedNode.getName().equalsIgnoreCase(node.getName()))
+        );
     }
 
     /**
@@ -178,9 +184,11 @@ public class SpanTree {
      * @param reportedNode the reported span node to validate
      * @param expectedNode the expected span node to validate against
      * @param valueMatcher a BiConsumer to match values of tags between reported and expected spans
+     * @param ignoreExtraSpans if true, allows the reported span to have child spans not present in the expected span. As the
+     *                         unified test format specifies, this applies at every level of the span tree.
      */
     private static void assertValid(final SpanNode reportedNode, final SpanNode expectedNode,
-            final BiConsumer<BsonValue, BsonValue> valueMatcher) {
+            final BiConsumer<BsonValue, BsonValue> valueMatcher, final boolean ignoreExtraSpans) {
         // Check that the span names match
         if (!reportedNode.getName().equalsIgnoreCase(expectedNode.getName())) {
             fail("Reported span name "
@@ -191,6 +199,10 @@ public class SpanTree {
 
         valueMatcher.accept(expectedNode.tags, reportedNode.tags);
 
+        if (ignoreExtraSpans) {
+            removeUnexpectedSpans(reportedNode.children, expectedNode.children);
+        }
+
         // Spans should have the same number of children
         if (reportedNode.children.size() != expectedNode.children.size()) {
             fail("Reported span " + reportedNode.getName()
@@ -200,7 +212,7 @@ public class SpanTree {
 
         // For every reported child span make sure it is valid against the expected child span
         for (int i = 0; i < reportedNode.children.size(); i++) {
-            assertValid(reportedNode.children.get(i), expectedNode.children.get(i), valueMatcher);
+            assertValid(reportedNode.children.get(i), expectedNode.children.get(i), valueMatcher, ignoreExtraSpans);
         }
     }
 

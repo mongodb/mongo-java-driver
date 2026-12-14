@@ -123,6 +123,14 @@ public final class ProtocolHelper {
         return getFieldValueAsDocument(responseBuffers, "recoveryToken");
     }
 
+    /**
+     * Returns the id of the cursor in the reply's {@code cursor} document, or {@code 0} if the reply has none.
+     */
+    static long getCursorId(final ResponseBuffers responseBuffers) {
+        BsonValue cursorId = getNestedFieldValue(responseBuffers, "cursor", "id");
+        return cursorId != null && cursorId.isInt64() ? cursorId.asInt64().getValue() : 0;
+    }
+
     @SuppressWarnings("SameParameterValue")
     @Nullable
     private static BsonTimestamp getFieldValueAsTimestamp(final ResponseBuffers responseBuffers, final String fieldName) {
