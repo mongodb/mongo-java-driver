@@ -185,6 +185,14 @@ public class OperationContext {
         this.tracingSpan = tracingSpan;
     }
 
+    /**
+     * Returns a copy with a different operation span, such as the span of a {@code getMore}. The operation id is unchanged.
+     */
+    public OperationContext withTracingSpan(@Nullable final Span tracingSpan) {
+        return new OperationContext(id, requestContext, sessionContext, timeoutContext, serverDeprioritization, clientExecutor,
+                tracingManager, serverApi, operationName, tracingSpan);
+    }
+
     private OperationContext(final long id,
             final RequestContext requestContext,
             final SessionContext sessionContext,

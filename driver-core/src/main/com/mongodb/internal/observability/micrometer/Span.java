@@ -129,6 +129,27 @@ public interface Span {
     TraceContext context();
 
     /**
+     * Retrieves the context of the span this span is nested under.
+     *
+     * @return The trace context of the parent span, or {@code null} if this span has no parent.
+     */
+    @Nullable
+    default TraceContext parentContext() {
+        return null;
+    }
+
+    /**
+     * Retrieves the context of the transaction span this span is nested under.
+     *
+     * @return The trace context of the parent transaction span, or {@code null} if this span is not nested directly under a
+     * transaction span.
+     */
+    @Nullable
+    default TraceContext transactionContext() {
+        return null;
+    }
+
+    /**
      * Retrieves the {@link MongodbObservationContext} associated with the span, if any.
      * Returns null for no-op spans or non-Micrometer implementations.
      *
