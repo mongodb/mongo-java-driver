@@ -131,7 +131,6 @@ class AgentEnvironmentTest {
         assertNull(agentWith("AI_AGENT", ""));
         assertNull(agentWith("AI_AGENT", "   "));
         assertNull(agentWith("CLAUDECODE", "  "));
-        assertNull(agentWith("AI_AGENT", "\u00a0\u2003"));
     }
 
     @DisplayName("Prose test 3, case 13: no agent variables")

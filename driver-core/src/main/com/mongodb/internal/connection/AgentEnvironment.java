@@ -86,21 +86,8 @@ final class AgentEnvironment {
         if (value == null) {
             return null;
         }
-        int start = 0;
-        int end = value.length();
-        while (start < end && isWhitespace(value.charAt(start))) {
-            start++;
-        }
-        while (end > start && isWhitespace(value.charAt(end - 1))) {
-            end--;
-        }
-        String normalized = value.substring(start, end).toLowerCase(Locale.ROOT);
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
         return normalized.isEmpty() ? null : normalized;
-    }
-
-    // TODO once the baseline is Java 11+, replace the manual trimming in normalize and this helper with String.strip()
-    private static boolean isWhitespace(final char c) {
-        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     /**
