@@ -1799,8 +1799,8 @@ axes:
         display_name: "8.0"
         variables:
           VERSION: "8.0"
-      # 8.2 is used solely for Windows testing. MongoDB 8.0 binaries are affected by SERVER-116018 on Windows,
-      # and the fix is only available starting from 8.2.
+      # 8.2 is used solely for Windows testing. MongoDB 8.0's bundled crypt_shared library crashes on Windows
+      # (JAVA-5648 / SERVER-98312), and the fix is only available starting from 8.2.
       - id: "8.2"
         display_name: "8.2"
         variables:
@@ -2428,7 +2428,7 @@ buildvariants:
 
   - matrix_name: "tests-zstd-compression"
     matrix_spec: { compressor: "zstd", auth: "noauth", ssl: "nossl", jdk: "jdk8",
-                   version: [ "4.2", "4.4", "5.0", "6.0", "7.0", "8.0", "9.0", "latest" ],
+                   version: [ "4.2", "4.4", "5.0", "6.0", "7.0", "8.0", "9.0", "latest", "rapid" ],
                    topology: "standalone", os: "linux" }
     display_name: "${version} ${compressor} ${topology} ${auth} ${ssl} ${jdk} ${os} "
     tags: [ "tests-variant" ]
@@ -2480,7 +2480,7 @@ buildvariants:
 
   - matrix_name: "tests-jdk-secure-windows"
     matrix_spec: { auth: "auth", ssl: "ssl", jdk: "jdk17",
-                   version: [ "8.2" ],
+                   version: [ "8.2", "rapid" ],
                    topology: "*", os: "windows" }
     display_name: "${os}: ${version} ${topology} ${auth} ${ssl} ${jdk}"
     tags: [ "tests-variant" ]
@@ -2662,7 +2662,7 @@ buildvariants:
 
   - matrix_name: "csfle-tests-with-mongocryptd-windows"
     matrix_spec: { os: "windows",
-                   version: [ "8.0", "9.0", "latest" ],
+                   version: [ "8.0", "9.0", "latest", "rapid" ],
                    topology: [ "replicaset" ] }
     display_name: "${os} CSFLE with mongocryptd: ${version}"
     tasks:
