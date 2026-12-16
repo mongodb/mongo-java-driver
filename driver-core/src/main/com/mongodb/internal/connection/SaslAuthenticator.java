@@ -487,7 +487,8 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         return bytes;
     }
 
-    @DeadAsync("recursive CPS loop used only by getNextSaslResponseAsync; replaced by generated runSaslConversationAsync while-loop chain")
+    @DeadAsync("recursive CPS loop used only by getNextSaslResponseAsyncDefunct;"
+            + " replaced by generated runSaslConversationAsync while-loop chain")
     private final class Continuator implements SingleResultCallback<BsonDocument> {
         private final SaslClient saslClient;
         private final BsonDocument saslStartDocument;
@@ -528,7 +529,8 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
             try {
                 doAsSubject(() -> {
                     try {
-                        // bug: a null evaluateChallenge result is sent as BsonBinary(null); sync throws MongoSecurityException
+                        // bug: a null evaluateChallenge result is not checked, so new BsonBinary(null) throws an
+                        // IllegalArgumentException; sync throws a MongoSecurityException for it
                         sendSaslContinueAsync(saslStartDocument.getInt32("conversationId"),
                                 saslClient.evaluateChallenge((result.getBinary("payload")).getData()), connection,
                                 operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout),
