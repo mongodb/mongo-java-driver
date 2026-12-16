@@ -69,11 +69,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
 
     public void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
                              final OperationContext originalOperationContext) {
-        authenticateUnderSubject(connection, originalOperationContext);
-    }
-
-    @HasAsync
-    private void authenticateUnderSubject(final InternalConnection connection, final OperationContext originalOperationContext) {
         SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
         throwIfSaslClientIsNull(saslClient);
         try {
@@ -81,20 +76,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         } finally {
             disposeOfSaslClient(saslClient);
         }
-    }
-
-    @GeneratedAsync
-    private void authenticateUnderSubjectAsync(final InternalConnection connection, final OperationContext originalOperationContext,
-            final SingleResultCallback<Void> callback) {
-        beginAsync().thenRun(c -> {
-            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
-            throwIfSaslClientIsNull(saslClient);
-            beginAsync().thenRun(c2 -> {
-                runSaslConversationAsync(connection, originalOperationContext, saslClient, c2);
-            }).thenAlwaysRunAndFinish(() -> {
-                disposeOfSaslClient(saslClient);
-            }, c);
-        }).finish(callback);
     }
 
     @DeadAsync("replaced by generated authenticateUnderSubjectAsync")
@@ -234,7 +215,11 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     @Override
     void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
-        authenticateUnderSubjectAsync(connection, operationContext, callback);
+        beginAsync().thenRun(c -> {
+            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), operationContext);
+            throwIfSaslClientIsNull(saslClient);
+            beginAsync().thenRun(c2 -> runSaslConversationAsync(connection, operationContext, saslClient, c2)).thenAlwaysRunAndFinish(() -> disposeOfSaslClient(saslClient), c);
+        }).finish(callback);
     }
 
     public abstract String getMechanismName();
