@@ -45,7 +45,11 @@ import com.mongodb.event.CommandListener;
 import com.mongodb.internal.ResourceUtil;
 import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.VisibleForTesting;
+import com.mongodb.internal.annotations.DeadAsync;
+import com.mongodb.internal.annotations.GeneratedAsync;
+import com.mongodb.internal.annotations.HasAsync;
 import com.mongodb.internal.async.AsyncSupplier;
+import com.mongodb.internal.async.HoistedLocal;
 import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.internal.logging.StructuredLogger;
 import com.mongodb.internal.observability.micrometer.Span;
@@ -917,6 +921,7 @@ public class InternalStreamConnection implements InternalConnection {
         }).finish(callback);
     }
 
+    @HasAsync
     @Override
     public ResponseBuffers receiveMessage(final int responseTo, final OperationContext operationContext) {
         assertNotNull(stream);
@@ -927,8 +932,22 @@ public class InternalStreamConnection implements InternalConnection {
         return receiveResponseBuffers(operationContext);
     }
 
+    @GeneratedAsync
     @Override
     public void receiveMessageAsync(final int responseTo, final OperationContext operationContext,
+            final SingleResultCallback<ResponseBuffers> callback) {
+        beginAsync().<ResponseBuffers>thenSupply(c -> {
+            assertNotNull(stream);
+            if (isClosed()) {
+                throw new MongoSocketClosedException("Cannot read from a closed stream", getServerAddress());
+            }
+            receiveResponseBuffersAsync(operationContext, c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated receiveMessageAsync")
+    @SuppressWarnings("unused")
+    public void receiveMessageAsyncDefunct(final int responseTo, final OperationContext operationContext,
             final SingleResultCallback<ResponseBuffers> callback) {
         assertNotNull(stream);
 
@@ -1052,6 +1071,7 @@ public class InternalStreamConnection implements InternalConnection {
                 getServerAddress(), e);
     }
 
+    @HasAsync
     private ResponseBuffers receiveResponseBuffers(final OperationContext operationContext) {
         try {
             ByteBuf messageHeaderBuffer = stream.read(MESSAGE_HEADER_LENGTH, operationContext);
@@ -1064,6 +1084,24 @@ public class InternalStreamConnection implements InternalConnection {
             rethrowIfError(t);
             throw translateReadException(t, operationContext);
         }
+    }
+
+    @GeneratedAsync
+    private void receiveResponseBuffersAsync(final OperationContext operationContext,
+            final SingleResultCallback<ResponseBuffers> callback) {
+        HoistedLocal<MessageHeader> messageHeader = HoistedLocal.unassigned();
+        beginAsync().<ByteBuf>thenSupply(c -> {
+            stream.readAsync(MESSAGE_HEADER_LENGTH, operationContext, c.asHandler());
+        }).<ByteBuf>thenApply((messageHeaderBuffer, c) -> {
+            messageHeader.set(parseHeader(messageHeaderBuffer));
+            stream.readAsync(messageHeader.get().getMessageLength() - MESSAGE_HEADER_LENGTH, operationContext, c.asHandler());
+        }).<ResponseBuffers>thenApply((messageBuffer, c) -> {
+            c.complete(assembleResponse(messageHeader.get(), messageBuffer));
+        }).onErrorIf(t -> true, (t, c) -> {
+            close();
+            rethrowIfError(t);
+            throw translateReadException(t, operationContext);
+        }).finish(callback);
     }
 
     private ResponseBuffers assembleResponse(final MessageHeader messageHeader, final ByteBuf messageBuffer) {
