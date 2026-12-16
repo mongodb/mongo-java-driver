@@ -117,14 +117,14 @@ class MapMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 Document.parse("{'keyA': 1}"),
                 ofArray(ofEntry(of("keyA"), of(1))).asMap(v -> v),
-                "{'$arrayToObject': [{'$map': {'input': [{'k': 'keyA', 'v': 1}], 'in': '$$this'}}]}");
+                "{'$arrayToObject': [{'$map': {'input': [{'k': 'keyA', 'v': 1}], 'as': 'var1', 'in': '$$var1'}}]}");
 
         assumeTrue(serverVersionAtLeast(5, 0)); // get/setField
         assertExpression(
                 Document.parse("{'keyA': 55}"),
                 ofArray(ofEntry(of("keyA"), of(1))).asMap(v -> v.setValue(of(55))),
                 "{'$arrayToObject': [{'$map': {'input': [{'k': 'keyA', 'v': 1}], "
-                        + "'in': {'$setField': {'field': 'v', 'input': '$$this', 'value': 55}}}}]}");
+                        + "'as': 'var1', 'in': {'$setField': {'field': 'v', 'input': '$$var1', 'value': 55}}}}]}");
 
         // using documents
         assertExpression(

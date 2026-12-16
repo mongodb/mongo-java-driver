@@ -120,7 +120,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
                 Stream.of(true, true, false)
                         .filter(v -> v).collect(Collectors.toList()),
                 arrayTTF.filter(v -> v),
-                "{'$filter': {'input': [true, true, false], 'cond': '$$this'}}");
+                "{'$filter': {'input': [true, true, false], 'as': 'var1', 'cond': '$$var1'}}");
     }
 
     @Test
@@ -130,7 +130,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
                 Stream.of(true, true, false)
                         .map(v -> !v).collect(Collectors.toList()),
                 arrayTTF.map(v -> v.not()),
-                "{'$map': {'input': [true, true, false], 'in': {'$not': '$$this'}}}");
+                "{'$map': {'input': [true, true, false], 'as': 'var1', 'in': {'$not': '$$var1'}}}");
     }
 
     @Test
@@ -159,7 +159,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 true,
                 arrayTTF.any(a -> a),
-                "{'$reduce': {'input': {'$map': {'input': [true, true, false], 'in': '$$this'}}, "
+                "{'$reduce': {'input': {'$map': {'input': [true, true, false], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': false, 'in': {'$or': ['$$value', '$$this']}}}");
         assertExpression(
                 false,
@@ -178,7 +178,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 false,
                 arrayTTF.all(a -> a),
-                "{'$reduce': {'input': {'$map': {'input': [true, true, false], 'in': '$$this'}}, "
+                "{'$reduce': {'input': {'$map': {'input': [true, true, false], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': true, 'in': {'$and': ['$$value', '$$this']}}}");
         assertExpression(
                 true,
@@ -197,7 +197,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 6,
                 ofIntegerArray(1, 2, 3).sum(a -> a),
-                "{'$reduce': {'input': {'$map': {'input': [1, 2, 3], 'in': '$$this'}}, "
+                "{'$reduce': {'input': {'$map': {'input': [1, 2, 3], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': 0, 'in': {'$add': ['$$value', '$$this']}}}");
         // empty array:
         assertExpression(
@@ -210,7 +210,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 6,
                 ofIntegerArray(1, 2, 3).multiply(a -> a),
-                "{'$reduce': {'input': {'$map': {'input': [1, 2, 3], 'in': '$$this'}}, "
+                "{'$reduce': {'input': {'$map': {'input': [1, 2, 3], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': 1, 'in': {'$multiply': ['$$value', '$$this']}}}");
         // empty array:
         assertExpression(
@@ -279,7 +279,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 "abc",
                 ofStringArray("a", "b", "c").joinStrings(a -> a),
-                "{'$reduce': {'input': {'$map': {'input': ['a', 'b', 'c'], 'in': '$$this'}}, "
+                "{'$reduce': {'input': {'$map': {'input': ['a', 'b', 'c'], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': '', 'in': {'$concat': ['$$value', '$$this']}}}");
         assertExpression(
                 "",
@@ -291,7 +291,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
         assertExpression(
                 Arrays.asList(1, 2, 3, 4),
                 ofArray(ofIntegerArray(1, 2), ofIntegerArray(3, 4)).concatArrays(v -> v),
-                "{'$reduce': {'input': {'$map': {'input': [[1, 2], [3, 4]], 'in': '$$this'}}, "
+                "{'$reduce': {'input': {'$map': {'input': [[1, 2], [3, 4]], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': [], "
                         + "'in': {'$concatArrays': ['$$value', '$$this']}}} ");
         // empty:
@@ -308,7 +308,7 @@ class ArrayMqlValuesFunctionalTest extends AbstractMqlValuesFunctionalTest {
                 Arrays.asList(1, 2, 3),
                 sort(ofArray(ofIntegerArray(1, 2), ofIntegerArray(1, 3)).unionArrays(v -> v)),
                 "{'$sortArray': {'input': {'$reduce': {'input': "
-                        + "{'$map': {'input': [[1, 2], [1, 3]], 'in': '$$this'}}, "
+                        + "{'$map': {'input': [[1, 2], [1, 3]], 'as': 'var1', 'in': '$$var1'}}, "
                         + "'initialValue': [], 'in': {'$setUnion': ['$$value', '$$this']}}}, 'sortBy': 1}}");
 
         Function<MqlArray<? extends MqlValue>, MqlArray<MqlInteger>> f = a ->

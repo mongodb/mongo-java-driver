@@ -20,11 +20,16 @@ import com.mongodb.assertions.Assertions;
 import org.bson.BsonArray;
 import org.bson.BsonDocument;
 import org.bson.BsonInt32;
+import org.bson.BsonJavaScriptWithScope;
 import org.bson.BsonString;
 import org.bson.BsonValue;
 import org.bson.codecs.configuration.CodecRegistry;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 
@@ -49,7 +54,21 @@ final class MqlExpression<T extends MqlValue>
      * {@link MqlExpressionCodec}.
      */
     BsonValue toBsonValue(final CodecRegistry codecRegistry) {
-        return fn.apply(codecRegistry).bsonValue;
+        boolean outermost = RenderContext.currentOrNull() == null;
+        if (outermost) {
+            RenderContext.enter();
+        }
+        try {
+            BsonValue value = fn.apply(codecRegistry).bsonValue;
+            if (outermost) {
+                value = RenderContext.current().resolve(value);
+            }
+            return value;
+        } finally {
+            if (outermost) {
+                RenderContext.exit();
+            }
+        }
     }
 
     private AstPlaceholder astDoc(final String name, final BsonDocument value) {
@@ -139,6 +158,15 @@ final class MqlExpression<T extends MqlValue>
 
     private <R extends MqlValue> R variable(final String variable) {
         return newMqlExpression((cr) -> new AstPlaceholder(new BsonString(variable)));
+    }
+
+    /**
+     * A scope variable whose name is chosen while rendering, after nested scopes in the body have
+     * taken lower numbers. The marker is a distinct empty document replaced with {@code $$varN}
+     * once every scope in the expression has been numbered.
+     */
+    private <R extends MqlValue> R variable(final VarSlot slot) {
+        return newMqlExpression((cr) -> new AstPlaceholder(RenderContext.current().marker(slot)));
     }
 
     /** @see MqlBoolean */
@@ -609,19 +637,37 @@ final class MqlExpression<T extends MqlValue>
     @Override
     public <R extends MqlValue> MqlArray<R> map(final Function<? super T, ? extends R> in) {
         Assertions.notNull("in", in);
-        T varThis = variable("$$this");
-        return new MqlExpression<>((cr) -> astDoc("$map", new BsonDocument()
-                .append("input", this.toBsonValue(cr))
-                .append("in", toBsonValue(cr, in.apply(varThis)))));
+        return new MqlExpression<>(scopedArray("$map", "in", in));
     }
 
     @Override
     public MqlArray<T> filter(final Function<? super T, ? extends MqlBoolean> predicate) {
         Assertions.notNull("predicate", predicate);
-        T varThis = variable("$$this");
-        return new MqlExpression<>((cr) -> astDoc("$filter", new BsonDocument()
-                .append("input", this.toBsonValue(cr))
-                .append("cond", toBsonValue(cr, predicate.apply(varThis)))));
+        return new MqlExpression<>(scopedArray("$filter", "cond", predicate));
+    }
+
+    /**
+     * Bind {@code as} to {@code varN}, where {@code N} is one higher than every variable used in the body.
+     * Nested {@code map}/{@code filter} would otherwise all use {@code $$this} and shadow outer variables.
+     * {@code $reduce} cannot rename {@code $$this}/{@code $$value}; those names do not collide with {@code $$varN}.
+     */
+    private Function<CodecRegistry, AstPlaceholder> scopedArray(
+            final String operator, final String bodyField, final Function<? super T, ? extends MqlValue> body) {
+        VarSlot slot = new VarSlot();
+        T varThis = variable(slot);
+        return (cr) -> {
+            RenderContext ctx = RenderContext.current();
+            int savedMax = ctx.maxIndex;
+            ctx.maxIndex = 0;
+            BsonValue bodyValue = toBsonValue(cr, body.apply(varThis));
+            int index = ctx.maxIndex + 1;
+            ctx.assign(slot, index);
+            ctx.maxIndex = Math.max(savedMax, index);
+            return astDoc(operator, new BsonDocument()
+                    .append("input", this.toBsonValue(cr))
+                    .append("as", new BsonString("var" + index))
+                    .append(bodyField, bodyValue));
+        };
     }
 
     MqlArray<T> sort() {
@@ -1113,5 +1159,93 @@ final class MqlExpression<T extends MqlValue>
     @Override
     public <R extends MqlDocument> R asDocument() {
         return (R) this;
+    }
+
+    /** Identity of one {@code map} or {@code filter} parameter. Shared by every reference in that scope. */
+    private static final class VarSlot {
+    }
+
+    /** One rendering of a {@link VarSlot}. The index is fixed before the marker is replaced. */
+    private static final class VarRef {
+        private int index;
+        private final BsonDocument marker = new BsonDocument();
+    }
+
+    /**
+     * Numbers scope variables for a single {@link #toBsonValue} call. Nested scopes are rendered
+     * first, so the enclosing scope can take {@code max(nested) + 1}.
+     */
+    private static final class RenderContext {
+        private static final ThreadLocal<RenderContext> CURRENT = new ThreadLocal<>();
+
+        private int maxIndex;
+        private final IdentityHashMap<VarSlot, List<VarRef>> pending = new IdentityHashMap<>();
+        private final IdentityHashMap<BsonDocument, VarRef> markers = new IdentityHashMap<>();
+
+        static RenderContext currentOrNull() {
+            return CURRENT.get();
+        }
+
+        static void enter() {
+            CURRENT.set(new RenderContext());
+        }
+
+        static void exit() {
+            CURRENT.remove();
+        }
+
+        static RenderContext current() {
+            RenderContext ctx = CURRENT.get();
+            if (ctx == null) {
+                throw new IllegalStateException("MQL variable rendered outside an expression");
+            }
+            return ctx;
+        }
+
+        BsonDocument marker(final VarSlot slot) {
+            VarRef ref = new VarRef();
+            pending.computeIfAbsent(slot, key -> new ArrayList<>()).add(ref);
+            markers.put(ref.marker, ref);
+            return ref.marker;
+        }
+
+        void assign(final VarSlot slot, final int index) {
+            List<VarRef> refs = pending.remove(slot);
+            if (refs == null) {
+                return;
+            }
+            for (VarRef ref : refs) {
+                ref.index = index;
+            }
+        }
+
+        BsonValue resolve(final BsonValue value) {
+            VarRef ref = markers.get(value);
+            if (ref != null) {
+                if (ref.index == 0) {
+                    throw new IllegalStateException("MQL variable was not assigned a name");
+                }
+                return new BsonString("$$var" + ref.index);
+            }
+            if (value instanceof BsonDocument) {
+                BsonDocument resolved = new BsonDocument();
+                for (Map.Entry<String, BsonValue> entry : ((BsonDocument) value).entrySet()) {
+                    resolved.append(entry.getKey(), resolve(entry.getValue()));
+                }
+                return resolved;
+            }
+            if (value instanceof BsonArray) {
+                BsonArray resolved = new BsonArray();
+                for (BsonValue element : (BsonArray) value) {
+                    resolved.add(resolve(element));
+                }
+                return resolved;
+            }
+            if (value instanceof BsonJavaScriptWithScope) {
+                BsonJavaScriptWithScope javascript = (BsonJavaScriptWithScope) value;
+                return new BsonJavaScriptWithScope(javascript.getCode(), (BsonDocument) resolve(javascript.getScope()));
+            }
+            return value;
+        }
     }
 }
