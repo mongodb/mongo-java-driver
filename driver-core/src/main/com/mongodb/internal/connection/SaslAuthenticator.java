@@ -98,22 +98,16 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     @SuppressWarnings("unused")
     void authenticateAsyncDefunct(final InternalConnection connection, final ConnectionDescription connectionDescription,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
-        beginAsync().thenRun(c -> {
-            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), operationContext);
-            throwIfSaslClientIsNull(saslClient);
-            beginAsync().thenRun(c2 -> runSaslConversationAsync(connection, operationContext, saslClient, c2)).thenAlwaysRunAndFinish(() -> disposeOfSaslClient(saslClient), c);
-        }).finish(callback);
-    }
-
-    @DeadAsync("replaced by generated authenticateUnderSubjectAsync")
-    @SuppressWarnings("unused")
-    private void authenticateUnderSubjectAsyncDefunct(
-            final InternalConnection connection,
-            final OperationContext operationContext,
-            final SingleResultCallback<Void> callback) {
-        SaslClient saslClient = createSaslClient(connection.getDescription().getServerAddress(), operationContext);
-        throwIfSaslClientIsNull(saslClient);
-        getNextSaslResponseAsyncDefunct(saslClient, connection, operationContext, callback);
+        try {
+            doAsSubject(() -> {
+                SaslClient saslClient = createSaslClient(connection.getDescription().getServerAddress(), operationContext);
+                throwIfSaslClientIsNull(saslClient);
+                getNextSaslResponseAsyncDefunct(saslClient, connection, operationContext, callback);
+                return null;
+            });
+        } catch (Throwable t) {
+            callback.onResult(null, t);
+        }
     }
 
     @HasAsync
