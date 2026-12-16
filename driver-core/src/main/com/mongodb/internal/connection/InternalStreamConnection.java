@@ -883,6 +883,7 @@ public class InternalStreamConnection implements InternalConnection {
         return result;
     }
 
+    @HasAsync
     @Override
     public void sendMessage(final List<ByteBuf> byteBuffers, final int lastRequestId, final OperationContext operationContext) {
         notNull("stream is open", stream);
@@ -897,8 +898,30 @@ public class InternalStreamConnection implements InternalConnection {
         }
     }
 
+    @GeneratedAsync
     @Override
-    public void sendMessageAsync(
+    public void sendMessageAsync(final List<ByteBuf> byteBuffers, final int lastRequestId, final OperationContext operationContext,
+            final SingleResultCallback<Void> callback) {
+        beginAsync().thenRun(c -> {
+            notNull("stream is open", stream);
+            if (isClosed()) {
+                throw new MongoSocketClosedException("Cannot write to a closed stream", getServerAddress());
+            }
+            c.complete(c);
+        }).thenRun(c -> {
+            beginAsync().thenRun(c2 -> {
+                stream.writeAsync(byteBuffers, operationContext, c2.asHandler());
+            }).onErrorIf(t -> true, (t, c2) -> {
+                close();
+                throwTranslatedWriteException(t, operationContext);
+                c2.complete(c2);
+            }).finish(c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated sendMessageAsync")
+    @SuppressWarnings("unused")
+    public void sendMessageAsyncDefunct(
             final List<ByteBuf> byteBuffers,
             final int lastRequestId,
             final OperationContext operationContext,
