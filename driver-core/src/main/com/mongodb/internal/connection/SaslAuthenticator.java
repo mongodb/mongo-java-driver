@@ -50,6 +50,9 @@ import javax.security.auth.Subject;
 import javax.security.auth.login.LoginException;
 import javax.security.sasl.SaslClient;
 import javax.security.sasl.SaslException;
+import java.security.PrivilegedAction;
+import java.security.PrivilegedActionException;
+import java.security.PrivilegedExceptionAction;
 
 import static com.mongodb.MongoCredential.JAVA_SUBJECT_KEY;
 import static com.mongodb.MongoCredential.JAVA_SUBJECT_PROVIDER_KEY;
@@ -69,15 +72,12 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     @SyncLeaf(asyncMethod = "authenticateAsync")
     public void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
                              final OperationContext originalOperationContext) {
-        doAsSubject(() -> {
-            authenticateUnderSubject(connection, originalOperationContext);
-            return null;
-        });
+        authenticateUnderSubject(connection, originalOperationContext);
     }
 
     @HasAsync
     private void authenticateUnderSubject(final InternalConnection connection, final OperationContext originalOperationContext) {
-        SaslClient saslClient = createSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
+        SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
         throwIfSaslClientIsNull(saslClient);
         try {
             runSaslConversation(connection, originalOperationContext, saslClient);
@@ -90,7 +90,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     private void authenticateUnderSubjectAsync(final InternalConnection connection, final OperationContext originalOperationContext,
             final SingleResultCallback<Void> callback) {
         beginAsync().thenRun(c -> {
-            SaslClient saslClient = createSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
+            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
             throwIfSaslClientIsNull(saslClient);
             beginAsync().thenRun(c2 -> {
                 runSaslConversationAsync(connection, originalOperationContext, saslClient, c2);
@@ -238,14 +238,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     @AsyncLeaf(syncMethod = "authenticate")
     void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
-        try {
-            doAsSubject(() -> {
-                authenticateUnderSubjectAsync(connection, operationContext, callback);
-                return null;
-            });
-        } catch (Throwable t) {
-            callback.onResult(null, t);
-        }
+        authenticateUnderSubjectAsync(connection, operationContext, callback);
     }
 
     public abstract String getMechanismName();
@@ -256,6 +249,22 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     protected abstract SaslClient createSaslClient(ServerAddress serverAddress, OperationContext operationContext);
 
     protected void appendSaslStartOptions(final BsonDocument saslStartCommand) {
+    }
+
+    /**
+     * Creates the SASL client under the Subject, if there is one, and binds the client's challenge steps to it.
+     * Only the client's own steps run under the Subject, never a call to the server, so that each step gets it
+     * on whatever thread the step runs.
+     */
+    @Nullable
+    private SaslClient createSubjectBoundSaslClient(final ServerAddress serverAddress, final OperationContext operationContext) {
+        Subject subject = getSubject();
+        if (subject == null) {
+            return createSaslClient(serverAddress, operationContext);
+        }
+        SaslClient saslClient = Subject.doAs(subject,
+                (PrivilegedAction<SaslClient>) () -> createSaslClient(serverAddress, operationContext));
+        return saslClient == null ? null : new SubjectBoundSaslClient(subject, saslClient);
     }
 
     private void throwIfSaslClientIsNull(@Nullable final SaslClient saslClient) {
@@ -333,7 +342,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
             callback.onResult(null, null);
         } else {
             try {
-                // bug: runs outside doAsSubject; sync runs the whole conversation under the Subject
+                // bug: on a reply thread this runs without the Subject; sync evaluates every challenge under the Subject
                 saslClient.evaluateChallenge(result.getBinary("payload").getData());
                 if (saslClient.isComplete()) {
                     callback.onResult(null, null);
@@ -542,6 +551,69 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                 callback.onResult(null, t);
                 disposeOfSaslClient(saslClient);
             }
+        }
+    }
+
+    /**
+     * Evaluates each challenge under the Subject: GSSAPI (Kerberos) reads its credentials from it.
+     */
+    private static final class SubjectBoundSaslClient implements SaslClient {
+        private final Subject subject;
+        private final SaslClient wrapped;
+
+        SubjectBoundSaslClient(final Subject subject, final SaslClient wrapped) {
+            this.subject = subject;
+            this.wrapped = wrapped;
+        }
+
+        @Override
+        public String getMechanismName() {
+            return wrapped.getMechanismName();
+        }
+
+        @Override
+        public boolean hasInitialResponse() {
+            return wrapped.hasInitialResponse();
+        }
+
+        @Override
+        @Nullable
+        public byte[] evaluateChallenge(final byte[] challenge) throws SaslException {
+            try {
+                return Subject.doAs(subject, (PrivilegedExceptionAction<byte[]>) () -> wrapped.evaluateChallenge(challenge));
+            } catch (PrivilegedActionException e) {
+                Exception cause = e.getException();
+                if (cause instanceof SaslException) {
+                    throw (SaslException) cause;
+                }
+                throw new SaslException("Exception evaluating the SASL challenge", cause);
+            }
+        }
+
+        @Override
+        public boolean isComplete() {
+            return wrapped.isComplete();
+        }
+
+        @Override
+        public byte[] unwrap(final byte[] incoming, final int offset, final int len) throws SaslException {
+            return wrapped.unwrap(incoming, offset, len);
+        }
+
+        @Override
+        public byte[] wrap(final byte[] outgoing, final int offset, final int len) throws SaslException {
+            return wrapped.wrap(outgoing, offset, len);
+        }
+
+        @Override
+        @Nullable
+        public Object getNegotiatedProperty(final String propName) {
+            return wrapped.getNegotiatedProperty(propName);
+        }
+
+        @Override
+        public void dispose() throws SaslException {
+            wrapped.dispose();
         }
     }
 

@@ -25,8 +25,9 @@ import java.security.PrivilegedAction;
 
 /**
  * This interface enables applications to take full control of the lifecycle of the {@link Subject} with which authentication requests
- * are executed.  For each authentication request, the driver will call the {@link #getSubject()} method and execute the SASL
- * conversation via a call to {@link Subject#doAs(Subject, PrivilegedAction)}.
+ * are executed.  For each authentication request, the driver will call the {@link #getSubject()} method and run each step of the
+ * SASL client (its creation and every challenge it evaluates) via a call to {@link Subject#doAs(Subject, PrivilegedAction)}.
+ * Calls to the server do not run under the {@code Subject}.
  * <p>
  * Implementations of this interface will typically cache a {@code Subject} instance for some period of time before replacing it with a
  * different instance, say, after the expiration time of a ticket has passed.
