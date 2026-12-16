@@ -1055,48 +1055,57 @@ public class InternalStreamConnection implements InternalConnection {
     private ResponseBuffers receiveResponseBuffers(final OperationContext operationContext) {
         try {
             ByteBuf messageHeaderBuffer = stream.read(MESSAGE_HEADER_LENGTH, operationContext);
-            MessageHeader messageHeader;
-            try {
-                messageHeader = new MessageHeader(messageHeaderBuffer, description.getMaxMessageSize());
-            } finally {
-                messageHeaderBuffer.release();
-            }
+            MessageHeader messageHeader = parseHeader(messageHeaderBuffer);
 
             ByteBuf messageBuffer = stream.read(messageHeader.getMessageLength() - MESSAGE_HEADER_LENGTH, operationContext);
-            boolean releaseMessageBuffer = true;
-            try {
-                if (messageHeader.getOpCode() == OP_COMPRESSED.getValue()) {
-                    CompressedHeader compressedHeader = new CompressedHeader(messageBuffer, messageHeader);
-
-                    Compressor compressor = getCompressor(compressedHeader);
-
-                    // The uncompressed buffer is allocated by us (not handed to ResponseBuffers until the last
-                    // statement of this branch), so it must be released if anything fails beforehand.
-                    ByteBuf uncompressedBuffer = getBuffer(compressedHeader.getUncompressedSize());
-                    try {
-                        compressor.uncompress(messageBuffer, uncompressedBuffer);
-
-                        uncompressedBuffer.flip();
-                        return new ResponseBuffers(new ReplyHeader(uncompressedBuffer, compressedHeader), uncompressedBuffer);
-                    } catch (Throwable t) {
-                        uncompressedBuffer.release();
-                        throw t;
-                    }
-                } else {
-                    ResponseBuffers responseBuffers = new ResponseBuffers(new ReplyHeader(messageBuffer, messageHeader), messageBuffer);
-                    releaseMessageBuffer = false;
-                    return responseBuffers;
-                }
-            } finally {
-                if (releaseMessageBuffer) {
-                    messageBuffer.release();
-                }
-            }
+            return assembleResponse(messageHeader, messageBuffer);
         } catch (Throwable t) {
             close();
             rethrowIfError(t);
             throw translateReadException(t, operationContext);
         }
+    }
+
+    private ResponseBuffers assembleResponse(final MessageHeader messageHeader, final ByteBuf messageBuffer) {
+        boolean releaseMessageBuffer = true;
+        try {
+            if (messageHeader.getOpCode() == OP_COMPRESSED.getValue()) {
+                CompressedHeader compressedHeader = new CompressedHeader(messageBuffer, messageHeader);
+
+                Compressor compressor = getCompressor(compressedHeader);
+
+                // The uncompressed buffer is allocated by us (not handed to ResponseBuffers until the last
+                // statement of this branch), so it must be released if anything fails beforehand.
+                ByteBuf uncompressedBuffer = getBuffer(compressedHeader.getUncompressedSize());
+                try {
+                    compressor.uncompress(messageBuffer, uncompressedBuffer);
+
+                    uncompressedBuffer.flip();
+                    return new ResponseBuffers(new ReplyHeader(uncompressedBuffer, compressedHeader), uncompressedBuffer);
+                } catch (Throwable t) {
+                    uncompressedBuffer.release();
+                    throw t;
+                }
+            } else {
+                ResponseBuffers responseBuffers = new ResponseBuffers(new ReplyHeader(messageBuffer, messageHeader), messageBuffer);
+                releaseMessageBuffer = false;
+                return responseBuffers;
+            }
+        } finally {
+            if (releaseMessageBuffer) {
+                messageBuffer.release();
+            }
+        }
+    }
+
+    private MessageHeader parseHeader(final ByteBuf messageHeaderBuffer) {
+        MessageHeader messageHeader;
+        try {
+            messageHeader = new MessageHeader(messageHeaderBuffer, description.getMaxMessageSize());
+        } finally {
+            messageHeaderBuffer.release();
+        }
+        return messageHeader;
     }
 
     private Compressor getCompressor(final CompressedHeader compressedHeader) {
