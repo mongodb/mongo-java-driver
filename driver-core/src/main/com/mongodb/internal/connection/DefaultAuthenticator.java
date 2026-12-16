@@ -68,7 +68,7 @@ class DefaultAuthenticator extends Authenticator implements SpeculativeAuthentic
         beginAsync().thenRun(c -> {
             setDelegate(connectionDescription);
             delegate.authenticateAsync(connection, connectionDescription, operationContext, c);
-        }).onErrorIf(t -> true, (e, c) -> {
+        }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
             throw wrapException(e);
         }).finish(callback);
     }

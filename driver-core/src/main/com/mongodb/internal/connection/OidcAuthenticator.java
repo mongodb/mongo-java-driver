@@ -312,7 +312,7 @@ public final class OidcAuthenticator extends SaslAuthenticator {
 
     @GeneratedAsync
     @Override
-    public void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
+    void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
         beginAsync().thenRun(c -> {
             assertFalse(connection.opened());
