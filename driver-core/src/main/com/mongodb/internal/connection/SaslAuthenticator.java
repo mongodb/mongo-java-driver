@@ -67,6 +67,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         super(credential, clusterConnectionMode, serverApi);
     }
 
+    @HasAsync
     void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
                       final OperationContext originalOperationContext) {
         SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
@@ -76,6 +77,32 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         } finally {
             disposeOfSaslClient(saslClient);
         }
+    }
+
+    @GeneratedAsync
+    @Override
+    void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
+            final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
+        beginAsync().thenRun(c -> {
+            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
+            throwIfSaslClientIsNull(saslClient);
+            beginAsync().thenRun(c2 -> {
+                runSaslConversationAsync(connection, originalOperationContext, saslClient, c2);
+            }).thenAlwaysRunAndFinish(() -> {
+                disposeOfSaslClient(saslClient);
+            }, c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated authenticateAsync")
+    @SuppressWarnings("unused")
+    void authenticateAsyncDefunct(final InternalConnection connection, final ConnectionDescription connectionDescription,
+            final OperationContext operationContext, final SingleResultCallback<Void> callback) {
+        beginAsync().thenRun(c -> {
+            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), operationContext);
+            throwIfSaslClientIsNull(saslClient);
+            beginAsync().thenRun(c2 -> runSaslConversationAsync(connection, operationContext, saslClient, c2)).thenAlwaysRunAndFinish(() -> disposeOfSaslClient(saslClient), c);
+        }).finish(callback);
     }
 
     @DeadAsync("replaced by generated authenticateUnderSubjectAsync")
@@ -113,27 +140,27 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     private void runSaslConversationAsync(final InternalConnection connection,
             final OperationContext originalOperationContext,
             final SaslClient saslClient, final SingleResultCallback<Void> callback) {
-        final BsonDocument[] responseDocument = new BsonDocument[1];
-        final OperationContext[] operationContext = new OperationContext[1];
+        HoistedLocal<BsonDocument> responseDocument = HoistedLocal.unassigned();
+        HoistedLocal<OperationContext> operationContext = HoistedLocal.unassigned();
         beginAsync().thenRun(c -> {
-            operationContext[0] = originalOperationContext;
-            responseDocument[0] = connection.opened() ? null : getSpeculativeAuthenticateResponse();
+            operationContext.set(originalOperationContext);
+            responseDocument.set(connection.opened() ? null : getSpeculativeAuthenticateResponse());
             c.complete(c);
-        }).thenRunIf(() -> responseDocument[0] == null,
+        }).thenRunIf(() -> responseDocument.getNullable() == null,
             beginAsync().<BsonDocument>thenSupply(c -> {
-                getNextSaslResponseAsync(saslClient, connection, operationContext[0], c);
+                getNextSaslResponseAsync(saslClient, connection, operationContext.get(), c);
             }).thenConsume((responseDocument2, c) -> {
-                responseDocument[0] = responseDocument2;
-                operationContext[0] = operationContext[0].withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
+                responseDocument.set(responseDocument2);
+                operationContext.set(operationContext.get().withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout));
                 c.complete(c);
             })
         ).<BsonDocument>thenSupply(c -> {
-            continueSaslConversationAsync(connection, saslClient, operationContext[0], responseDocument[0], c);
+            continueSaslConversationAsync(connection, saslClient, operationContext.get(), responseDocument.get(), c);
         }).thenConsume((responseDocument2, c) -> {
-            responseDocument[0] = responseDocument2;
+            responseDocument.set(responseDocument2);
             throwIfSaslClientIncomplete(saslClient, responseDocument2);
             c.complete(c);
-        }).onErrorIf(t -> true, (e, c) -> {
+        }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
             throw wrapException(e);
         }).finish(callback);
     }
@@ -181,9 +208,9 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
             final BsonDocument initialResponseDocument, final SingleResultCallback<BsonDocument> callback) {
         HoistedLocal<OperationContext> operationContext = new HoistedLocal<>(originalOperationContext);
         HoistedLocal<BsonDocument> responseDocument = new HoistedLocal<>(initialResponseDocument);
-        final BsonInt32[] conversationId = new BsonInt32[1];
+        HoistedLocal<BsonInt32> conversationId = HoistedLocal.unassigned();
         beginAsync().thenRun(c -> {
-            conversationId[0] = responseDocument.get().getInt32("conversationId");
+            conversationId.set(responseDocument.get().getInt32("conversationId"));
             c.complete(c);
         }).thenRunWhileLoop(() -> !(responseDocument.get().getBoolean("done")).getValue(), c -> {
             beginAsync().<BsonDocument>thenSupply(c2 -> {
@@ -192,7 +219,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                     throw new MongoSecurityException(getMongoCredential(),
                             "SASL protocol error: no client response to challenge for credential " + getMongoCredential());
                 }
-                sendSaslContinueAsync(conversationId[0], response, connection, operationContext.get(), c2);
+                sendSaslContinueAsync(conversationId.get(), response, connection, operationContext.get(), c2);
             }).thenConsume((responseDocument2, c2) -> {
                 responseDocument.set(responseDocument2);
                 operationContext.set(operationContext.get().withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout));
@@ -210,16 +237,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         } catch (SaslException e) {
             throw wrapException(e);
         }
-    }
-
-    @Override
-    void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
-            final OperationContext operationContext, final SingleResultCallback<Void> callback) {
-        beginAsync().thenRun(c -> {
-            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), operationContext);
-            throwIfSaslClientIsNull(saslClient);
-            beginAsync().thenRun(c2 -> runSaslConversationAsync(connection, operationContext, saslClient, c2)).thenAlwaysRunAndFinish(() -> disposeOfSaslClient(saslClient), c);
-        }).finish(callback);
     }
 
     public abstract String getMechanismName();
@@ -278,7 +295,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                 return;
             }
             sendSaslStartAsync(serverResponse, connection, operationContext, c);
-        }).onErrorIf(t -> true, (e, c) -> {
+        }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
             throw wrapException(e);
         }).finish(callback);
     }
