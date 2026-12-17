@@ -24,6 +24,7 @@ import com.mongodb.client.model.Collation
 import java.util.concurrent.TimeUnit
 import org.bson.BsonValue
 import org.bson.Document
+import org.bson.codecs.configuration.CodecRegistry
 import org.bson.conversions.Bson
 
 /**
@@ -219,4 +220,22 @@ public class AggregateIterable<T : Any>(private val wrapped: JAggregateIterable<
      */
     public inline fun <reified R : Any> explain(verbosity: ExplainVerbosity? = null): R =
         explain(R::class.java, verbosity)
+
+    /**
+     * Sets an optional field of the `aggregate` command in situations when there is no method that better satisfies
+     * your needs. The behavior of this method is undefined if it is used to set any of the following:
+     * - a field from the following set: [maxTimeMS][maxTime], `cursor`, [explain][explain], [comment][comment],
+     *   [collation][collation];
+     * - a field that is configurable via means other than [AggregateIterable] methods;
+     * - a field that is also set via a different [AggregateIterable] method.
+     *
+     * @param name The name of the optional command field.
+     * @param value The value of the field specified by `name`. It is encoded via the configured [CodecRegistry], which
+     *   must have a codec for [Document] regardless of the type of `value`.
+     * @return `this`.
+     * @since 5.17
+     */
+    public fun commandOption(name: String, value: Any): AggregateIterable<T> = apply {
+        wrapped.commandOption(name, value)
+    }
 }

@@ -119,6 +119,22 @@ class DefaultMongodbObservationConventionTest {
     }
 
     @Test
+    void operationHighCardinalityKeyValuesCarryTheCursorIdWhenRecording() {
+        MongodbObservationContext ctx = new MongodbObservationContext();
+        ctx.setObservationType(MongodbObservation.MONGODB_OPERATION);
+        ctx.setCommandName("getMore");
+        assertTrue(toMap(convention.getHighCardinalityKeyValues(ctx)).isEmpty());
+
+        ctx.setCursorId(7L);
+        Map<String, String> kv = toMap(convention.getHighCardinalityKeyValues(ctx));
+        assertEquals("7", kv.get("db.mongodb.cursor_id"));
+        assertEquals(1, kv.size());
+
+        ctx.setRecording(false);
+        assertTrue(toMap(convention.getHighCardinalityKeyValues(ctx)).isEmpty());
+    }
+
+    @Test
     void recordingDefaultsToTrue() {
         assertTrue(new MongodbObservationContext().isRecording());
     }

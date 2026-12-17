@@ -19,7 +19,9 @@ package com.mongodb.internal.operation;
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.MongoNamespace;
 import com.mongodb.client.cursor.TimeoutMode;
+import com.mongodb.client.model.Aggregates;
 import com.mongodb.client.model.Collation;
+import com.mongodb.client.model.MergeOptions;
 import com.mongodb.internal.async.AsyncBatchCursor;
 import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.internal.binding.AsyncReadBinding;
@@ -30,8 +32,10 @@ import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
 import org.bson.codecs.Decoder;
+import org.bson.conversions.Bson;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 import static com.mongodb.internal.connection.CommandHelper.applyMaxTimeMS;
 import static com.mongodb.internal.operation.ExplainHelper.asExplainCommand;
@@ -43,6 +47,18 @@ import static com.mongodb.internal.operation.ServerVersionHelper.UNKNOWN_WIRE_VE
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class AggregateOperation<T> implements ReadOperationExplainable<T> {
+    /**
+     * {@linkplain Predicate#test(Object) Tests} if a field name is forbidden in {@link #overridingCommandOptions(BsonDocument)}.
+     * A forbidden field is either unconditionally required, or has client logic associated with it.
+     * For example, there is client logic that passes the {@code collation} field also to the {@code find} command
+     * when {@link Aggregates#out(Bson) $out} or {@link Aggregates#merge(MongoNamespace, MergeOptions) $merge} is used.
+     *
+     * @see ChangeStreamOperation#FORBIDDEN_COMMAND_OPTION_NAME
+     */
+    // When changing this predicate, remember to update the documentation of the affected API.
+    public static final Predicate<String> FORBIDDEN_COMMAND_OPTION_NAME = ChangeStreamOperation.FORBIDDEN_COMMAND_OPTION_NAME
+            .or(name -> name.equals("collation"));
+
     private final AggregateOperationImpl<T> wrapped;
 
     public AggregateOperation(final MongoNamespace namespace, final List<BsonDocument> pipeline, final Decoder<T> decoder,
@@ -134,6 +150,11 @@ public class AggregateOperation<T> implements ReadOperationExplainable<T> {
 
     public AggregateOperation<T> timeoutMode(@Nullable final TimeoutMode timeoutMode) {
         wrapped.timeoutMode(timeoutMode);
+        return this;
+    }
+
+    AggregateOperation<T> overridingCommandOptions(final BsonDocument overridingCommandOptions) {
+        wrapped.overridingCommandOptions(overridingCommandOptions);
         return this;
     }
 

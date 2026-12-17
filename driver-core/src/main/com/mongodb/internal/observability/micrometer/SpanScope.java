@@ -14,16 +14,19 @@
  * limitations under the License.
  */
 
-package com.mongodb.reactivestreams.client;
+package com.mongodb.internal.observability.micrometer;
 
-import com.mongodb.MongoClientSettings;
-import com.mongodb.client.AbstractChangeSteamFunctionalTest;
-import com.mongodb.client.MongoClient;
-import com.mongodb.reactivestreams.client.syncadapter.SyncMongoClient;
+/**
+ * A handle to a scope opened by {@link Span#openScope()}; closing it restores the previously current span on the
+ * thread that opened it.
+ */
+public interface SpanScope extends AutoCloseable {
+    /**
+     * A scope that does nothing when closed.
+     */
+    SpanScope NO_OP = () -> {
+    };
 
-public class ChangeStreamFunctionalTest extends AbstractChangeSteamFunctionalTest {
     @Override
-    protected MongoClient createMongoClient(final MongoClientSettings mongoClientSettings) {
-        return new SyncMongoClient(mongoClientSettings);
-    }
+    void close();
 }

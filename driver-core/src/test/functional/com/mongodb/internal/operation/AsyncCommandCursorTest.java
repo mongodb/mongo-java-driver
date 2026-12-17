@@ -17,6 +17,7 @@
 package com.mongodb.internal.operation;
 
 import com.mongodb.MongoClientSettings;
+import com.mongodb.MongoCommandException;
 import com.mongodb.MongoNamespace;
 import com.mongodb.MongoOperationTimeoutException;
 import com.mongodb.MongoSocketException;
@@ -33,6 +34,8 @@ import com.mongodb.internal.binding.AsyncConnectionSource;
 import com.mongodb.internal.connection.AsyncConnection;
 import com.mongodb.internal.connection.NoOpSessionContext;
 import com.mongodb.internal.connection.OperationContext;
+import com.mongodb.internal.observability.micrometer.Span;
+import com.mongodb.internal.observability.micrometer.TracingManager;
 import org.bson.BsonArray;
 import org.bson.BsonDocument;
 import org.bson.BsonInt32;
@@ -45,18 +48,24 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.mongodb.internal.operation.OperationUnitSpecification.getMaxWireVersionForServerVersion;
+import static java.util.Collections.singletonList;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -226,6 +235,89 @@ class AsyncCommandCursorTest {
         verify(mockConnection, times(3)).release();
         verify(connectionSource, times(3)).getConnection(any(), any());
         assertEquals(3, callCount.get());
+    }
+
+    @Test
+    void shouldRecordTheErrorAndEndTheGetMoreSpanOnceWhenGetMoreFails() {
+        //given
+        MongoCommandException failure = new MongoCommandException(
+                BsonDocument.parse("{ok: 0, code: 2, errmsg: 'getMore failed'}"), new ServerAddress());
+        answerGetMore(null, failure);
+        TracingManager tracingManager = enableTracing();
+        Span span = stubGetMoreSpan(tracingManager);
+        AtomicReference<Throwable> delivered = new AtomicReference<>();
+
+        //when
+        createBatchCursor().next(operationContext, (result, t) -> delivered.set(t));
+
+        //then
+        Throwable thrown = delivered.get();
+        assertTrue(thrown instanceof MongoCommandException, "the getMore failure must reach the caller, got " + thrown);
+        verify(span, times(1)).error(thrown);
+        verify(span, times(1)).end();
+    }
+
+    @Test
+    void shouldEndTheGetMoreSpanOnceWithoutErrorWhenGetMoreSucceeds() {
+        //given
+        answerGetMore(getMoreReply(), null);
+        TracingManager tracingManager = enableTracing();
+        Span span = stubGetMoreSpan(tracingManager);
+        AtomicReference<List<Document>> delivered = new AtomicReference<>();
+
+        //when
+        createBatchCursor().next(operationContext, (result, t) -> delivered.set(result));
+
+        //then
+        assertEquals(1, delivered.get().size());
+        verify(tracingManager, times(1)).createGetMoreOperationSpan(any(), eq(NAMESPACE), eq(CURSOR_ID.getValue()), eq(true));
+        verify(span, never()).error(any());
+        verify(span, times(1)).end();
+    }
+
+    @Test
+    void shouldNotCreateAGetMoreSpanWhenTheCursorIsDrainedByItsOperation() {
+        //given
+        answerGetMore(getMoreReply(), null);
+        TracingManager tracingManager = enableTracing();
+        AsyncCursor<Document> cursor = new AsyncCommandCursor<>(COMMAND_CURSOR_DOCUMENT, 0, DOCUMENT_CODEC, null, connectionSource,
+                mockConnection, false, null, true);
+
+        //when
+        cursor.next(operationContext, (result, t) -> { });
+
+        //then
+        verify(tracingManager, never()).createGetMoreOperationSpan(any(), any(), anyLong(), anyBoolean());
+    }
+
+    private void answerGetMore(final BsonDocument reply, final Throwable failure) {
+        doAnswer(invocation -> {
+            SingleResultCallback<Object> callback = invocation.getArgument(6);
+            callback.onResult(reply, failure);
+            return null;
+        }).when(mockConnection).commandAsync(eq(NAMESPACE.getDatabaseName()), any(), any(), any(), any(), any(), any());
+    }
+
+    private TracingManager enableTracing() {
+        TracingManager tracingManager = mock(TracingManager.class);
+        when(tracingManager.isEnabled()).thenReturn(true);
+        doReturn(tracingManager).when(operationContext).getTracingManager();
+        return tracingManager;
+    }
+
+    private static Span stubGetMoreSpan(final TracingManager tracingManager) {
+        Span span = mock(Span.class);
+        when(tracingManager.createGetMoreOperationSpan(any(), any(), anyLong(), anyBoolean()))
+                .thenAnswer(invocation -> invocation.<OperationContext>getArgument(0).withTracingSpan(span));
+        return span;
+    }
+
+    /** A {@code getMore} reply that returns one document and exhausts the cursor. */
+    private static BsonDocument getMoreReply() {
+        return new BsonDocument("ok", new BsonInt32(1))
+                .append("cursor", new BsonDocument("ns", new BsonString(NAMESPACE.getFullName()))
+                        .append("id", new BsonInt64(0))
+                        .append("nextBatch", new BsonArrayWrapper<>(singletonList(new Document("_id", 1)))));
     }
 
     private AsyncCursor<Document> createBatchCursor() {

@@ -38,6 +38,7 @@ import org.bson.BsonDocument;
 import org.bson.BsonString;
 import org.bson.BsonTimestamp;
 import org.bson.BsonValue;
+import org.bson.Document;
 import org.bson.RawBsonDocument;
 import org.bson.codecs.Codec;
 import org.bson.codecs.RawBsonDocumentCodec;
@@ -47,13 +48,17 @@ import org.bson.conversions.Bson;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import static com.mongodb.assertions.Assertions.fail;
+import static com.mongodb.assertions.Assertions.isTrueArgument;
 import static com.mongodb.assertions.Assertions.notNull;
+import static com.mongodb.internal.operation.ChangeStreamOperation.FORBIDDEN_COMMAND_OPTION_NAME;
+import static java.lang.String.format;
 
 /**
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
  */
 public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeStreamDocument<TResult>>
-        implements ChangeStreamIterable<TResult> {
+        implements InternalCommonIterable<ChangeStreamDocument<TResult>>, ChangeStreamIterable<TResult> {
     private final CodecRegistry codecRegistry;
     private final List<? extends Bson> pipeline;
     private final Codec<ChangeStreamDocument<TResult>> codec;
@@ -132,6 +137,14 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
     public <TDocument> MongoIterable<TDocument> withDocumentClass(final Class<TDocument> clazz) {
         return new MongoIterableImpl<TDocument>(getClientSession(), getExecutor(), getReadConcern(), getReadPreference(), getRetryReads(),
                 getTimeoutSettings()) {
+            {
+                Integer batchSize = ChangeStreamIterableImpl.this.getBatchSize();
+                if (batchSize != null) {
+                    this.batchSize(batchSize);
+                }
+                ChangeStreamIterableImpl.this.getOverridingCommandOptions().forEach(this::overridingCommandOption);
+            }
+
             @Override
             public MongoCursor<TDocument> iterator() {
                 return cursor();
@@ -139,16 +152,17 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
 
             @Override
             public MongoChangeStreamCursor<TDocument> cursor() {
-                return new MongoChangeStreamCursorImpl<>(execute(), codecRegistry.get(clazz), initialResumeToken());
+                return new MongoChangeStreamCursorImpl<>(
+                        execute(getBatchSize(), getOverridingCommandOptions()),
+                        codecRegistry.get(clazz), initialResumeToken());
             }
 
             @Override
             public ReadOperationCursor<TDocument> asReadOperation() {
-                throw new UnsupportedOperationException();
+                throw fail();
             }
 
             @Override
-
             protected OperationExecutor getExecutor() {
                 return ChangeStreamIterableImpl.this.getExecutor();
             }
@@ -187,13 +201,21 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
     }
 
     @Override
+    public ChangeStreamIterable<TResult> commandOption(final String name, final Object value) {
+        notNull("name", name);
+        isTrueArgument(format("name must not be '%s'", name), !FORBIDDEN_COMMAND_OPTION_NAME.test(name));
+        overridingCommandOption(name, notNull("value", value));
+        return this;
+    }
+
+    @Override
     public MongoCursor<ChangeStreamDocument<TResult>> iterator() {
         return cursor();
     }
 
     @Override
     public MongoChangeStreamCursor<ChangeStreamDocument<TResult>> cursor() {
-        return new MongoChangeStreamCursorImpl<>(execute(), codec, initialResumeToken());
+        return new MongoChangeStreamCursorImpl<>(execute(getBatchSize(), getOverridingCommandOptions()), codec, initialResumeToken());
     }
 
     @Nullable
@@ -209,7 +231,7 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
 
     @Override
     public ReadOperationCursor<ChangeStreamDocument<TResult>> asReadOperation() {
-        throw new UnsupportedOperationException();
+        throw fail();
     }
 
 
@@ -217,13 +239,23 @@ public class ChangeStreamIterableImpl<TResult> extends MongoIterableImpl<ChangeS
         return getExecutor(operations.createTimeoutSettings(0, maxAwaitTimeMS));
     }
 
-    private ReadOperationCursor<RawBsonDocument> createChangeStreamOperation() {
+    private ReadOperationCursor<RawBsonDocument> createChangeStreamOperation(
+            @Nullable final Integer batchSize, final Document overridingCommandOptions) {
         return operations.changeStream(fullDocument, fullDocumentBeforeChange, pipeline, new RawBsonDocumentCodec(), changeStreamLevel,
-                getBatchSize(), collation, comment, resumeToken, startAtOperationTime, startAfter, showExpandedEvents);
+                batchSize, collation, comment, resumeToken, startAtOperationTime, startAfter, showExpandedEvents,
+                overridingCommandOptions);
     }
 
-    private BatchCursor<RawBsonDocument> execute() {
-        return getExecutor().execute(createChangeStreamOperation(), getReadPreference(), getReadConcern(), getClientSession());
+    /**
+     * @param batchSize This parameter exists to allow both {@code this} {@link ChangeStreamIterableImpl},
+     * and the {@link MongoIterable} created and returned by {@link #withDocumentClass(Class)}
+     * to pass their own {@link #getBatchSize()}.
+     * @param overridingCommandOptions See {@code batchSize}.
+     */
+    private BatchCursor<RawBsonDocument> execute(@Nullable final Integer batchSize, final Document overridingCommandOptions) {
+        return getExecutor().execute(
+                createChangeStreamOperation(batchSize, overridingCommandOptions),
+                getReadPreference(), getReadConcern(), getClientSession());
     }
 
     private BsonDocument initialResumeToken() {

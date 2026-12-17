@@ -327,4 +327,20 @@
         <Method name="afterExecute"/>
         <Bug pattern="NP_METHOD_PARAMETER_TIGHTENS_ANNOTATION"/>
     </Match>
+    <Match>
+        <!-- MongoDB status: "False Positive", SpotBugs rank: 20 -->
+        <!-- SpotBugs fails to recognize that `this.batchSize` invocation is unambiguous,
+             because bytecode does not retain the `this` qualifier. -->
+        <Class name="com.mongodb.client.internal.ChangeStreamIterableImpl$1"/>
+        <Method name="&lt;init&gt;"/>
+        <Bug pattern="IA_AMBIGUOUS_INVOCATION_OF_INHERITED_OR_OUTER_METHOD"/>
+    </Match>
+    <Match>
+        <!-- MongoDB status: "False Positive", SpotBugs rank: 20 -->
+        <!-- SpotBugs fails to recognize that `this.batchSize` invocation is unambiguous,
+             because bytecode does not retain the `this` qualifier. -->
+        <Class name="com.mongodb.reactivestreams.client.internal.ChangeStreamPublisherImpl$1"/>
+        <Method name="&lt;init&gt;"/>
+        <Bug pattern="IA_AMBIGUOUS_INVOCATION_OF_INHERITED_OR_OUTER_METHOD"/>
+    </Match>
 </FindBugsFilter>

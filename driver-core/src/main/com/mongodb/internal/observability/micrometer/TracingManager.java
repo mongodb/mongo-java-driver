@@ -194,9 +194,7 @@ public class TracingManager {
             MongoNamespace parentNamespace = operationSpan.getNamespace();
             if (parentNamespace != null) {
                 namespace = parentNamespace.getDatabaseName();
-                collection =
-                        MongoNamespaceHelper.COMMAND_COLLECTION_NAME.equalsIgnoreCase(parentNamespace.getCollectionName()) ? ""
-                                : parentNamespace.getCollectionName();
+                collection = isNoCollection(parentNamespace.getCollectionName()) ? "" : parentNamespace.getCollectionName();
             } else {
                 namespace = message.getDatabase();
             }
@@ -256,14 +254,15 @@ public class TracingManager {
         if (!isEnabled()) {
             return null;
         }
-        TraceContext parentContext = null;
-        if (transactionSpan != null) {
-            parentContext = transactionSpan.getContext();
-        }
+        Span span = createOperationSpan(transactionSpan != null ? transactionSpan.getContext() : null, commandName, namespace);
+        operationContext.setTracingSpan(span);
+        return span;
+    }
+
+    private Span createOperationSpan(@Nullable final TraceContext parentContext, final String commandName,
+            final MongoNamespace namespace) {
         String name = commandName + " " + namespace.getDatabaseName()
-                + (MongoNamespaceHelper.COMMAND_COLLECTION_NAME.equalsIgnoreCase(namespace.getCollectionName())
-                ? ""
-                : "." + namespace.getCollectionName());
+                + (isNoCollection(namespace.getCollectionName()) ? "" : "." + namespace.getCollectionName());
 
         Span span = addSpan(MONGODB_OPERATION, name, parentContext, namespace);
 
@@ -272,12 +271,79 @@ public class TracingManager {
         if (mongodbContext != null) {
             mongodbContext.setCommandName(commandName);
             mongodbContext.setDatabaseName(namespace.getDatabaseName());
-            if (!MongoNamespaceHelper.COMMAND_COLLECTION_NAME.equalsIgnoreCase(namespace.getCollectionName())) {
+            if (!isNoCollection(namespace.getCollectionName())) {
                 mongodbContext.setCollectionName(namespace.getCollectionName());
             }
         }
-
-        operationContext.setTracingSpan(span);
         return span;
+    }
+
+    /**
+     * Creates the operation span for a {@code getMore} the caller drives on a cursor.
+     * <p>
+     * The span is not nested under the operation span that created the cursor: it is a sibling of that span. It is parented on
+     * the transaction span the cursor was created under, if any. Otherwise, it is parented on the current span of the
+     * application if {@code inheritCursorParent} is {@code false}, or on the parent of the operation span that created the
+     * cursor if it is {@code true}. It carries the id of the cursor the {@code getMore} operates on.
+     *
+     * @param cursorOperationContext the operation context of the cursor
+     * @param namespace              the namespace of the cursor
+     * @param cursorId               the id of the cursor the {@code getMore} is sent for
+     * @param inheritCursorParent    whether to parent the span on the parent of the operation span that created the cursor. An
+     *                               asynchronous cursor may send a {@code getMore} from the network I/O thread that delivered the
+     *                               previous batch, for example when a Reactive Streams subscriber requests more in
+     *                               {@code onNext}. No application span is current on that thread.
+     * @return the operation context to execute the {@code getMore} with, whose operation span is the created span
+     */
+    public OperationContext createGetMoreOperationSpan(final OperationContext cursorOperationContext, final MongoNamespace namespace,
+            final long cursorId, final boolean inheritCursorParent) {
+        if (!isEnabled()) {
+            return cursorOperationContext;
+        }
+        // The span that created the cursor is a child of the transaction span when the cursor was created in a transaction
+        Span cursorSpan = cursorOperationContext.getTracingSpan();
+        TraceContext parentContext = cursorSpan == null ? null
+                : inheritCursorParent ? cursorSpan.parentContext() : cursorSpan.transactionContext();
+        Span span = createOperationSpan(parentContext, "getMore", namespace);
+        setCursorId(span, cursorId);
+        return cursorOperationContext.withTracingSpan(span);
+    }
+
+    /**
+     * Whether the collection name denotes no collection: {@code $cmd}, or {@code $cmd.<command>} for a cursor that targets no
+     * collection, such as one from {@code listCollections}. Such spans are named after the database only ({@code getMore db}).
+     */
+    private static boolean isNoCollection(final String collectionName) {
+        return MongoNamespaceHelper.COMMAND_COLLECTION_NAME.equalsIgnoreCase(collectionName)
+                || collectionName.startsWith(MongoNamespaceHelper.COMMAND_COLLECTION_NAME + ".");
+    }
+
+    /**
+     * Records the id of the cursor a command created on its command span and on the operation span it is nested under.
+     * A cursor id of {@code 0} means no cursor remains open on the server, so it is not recorded.
+     * <p>
+     * For a {@code getMore}, the span already has the cursor id the driver sent, and the reply carries either that same id or
+     * {@code 0}. Recording the reply's id therefore never changes the cursor id of a {@code getMore} span.
+     *
+     * @param commandSpan      the command span
+     * @param operationContext the operation context of the command
+     * @param cursorId         the cursor id the server returned
+     */
+    public static void setCreatedCursorId(final Span commandSpan, final OperationContext operationContext, final long cursorId) {
+        if (cursorId == 0) {
+            return;
+        }
+        setCursorId(commandSpan, cursorId);
+        Span operationSpan = operationContext.getTracingSpan();
+        if (operationSpan != null) {
+            setCursorId(operationSpan, cursorId);
+        }
+    }
+
+    private static void setCursorId(final Span span, final long cursorId) {
+        MongodbObservationContext mongodbContext = span.getMongodbObservationContext();
+        if (mongodbContext != null) {
+            mongodbContext.setCursorId(cursorId);
+        }
     }
 }

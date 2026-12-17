@@ -20,12 +20,15 @@ import com.mongodb.ClusterFixture;
 import com.mongodb.MongoDriverInformation;
 import com.mongodb.MongoNamespace;
 import com.mongodb.client.test.CollectionHelper;
+import com.mongodb.internal.EnvironmentProvider;
 import com.mongodb.internal.build.MongoDriverVersion;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonDocument;
 import org.bson.BsonString;
 import org.bson.Document;
 import org.bson.codecs.DocumentCodec;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -59,6 +62,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 public class ClientMetadataTest {
     private static final String APP_NAME = "app name";
     private static final MongoDriverInformation EMPTY_MONGO_DRIVER_INFORMATION = MongoDriverInformation.builder().build();
+
+    private static final String[] AGENT_ENV_VARS = {
+            "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CURSOR_AGENT", "CODEX_SANDBOX", "CLINE_ACTIVE", "GEMINI_CLI", "AUGMENT_AGENT",
+            "OPENCODE", "OPENCODE_CLIENT", "TRAE_AI_SHELL_ID", "GOOSE_TERMINAL", "GOOSE_AGENT", "AI_AGENT"};
+    private EnvironmentProvider.EnvironmentOverride agentEnvironmentOverride;
+
+    @BeforeEach
+    void clearAgentEnvironment() {
+        // the tests may themselves run under an agent, which must not leak into the expected metadata
+        agentEnvironmentOverride = EnvironmentProvider.envOverride();
+        for (String name : AGENT_ENV_VARS) {
+            agentEnvironmentOverride.set(name, null);
+        }
+    }
+
+    @AfterEach
+    void restoreAgentEnvironment() {
+        agentEnvironmentOverride.close();
+    }
 
     @Test
     public void test01ValidAws() {
@@ -192,6 +214,34 @@ public class ClientMetadataTest {
                     expected.put("env", BsonDocument.parse("{'name': 'aws.lambda', 'memory_mb': 1024, 'region': 'us-east-2', 'container': {'orchestrator': 'kubernetes'}}"));
                     BsonDocument actual = createActualClientMetadataDocument();
                     assertEquals(expected, actual);
+
+                    performHello();
+                });
+    }
+
+    @Test
+    public void test10AgentAlongsideFaas() {
+        withWrapper()
+                .withEnvironmentVariable("AWS_EXECUTION_ENV", "AWS_Lambda_java8")
+                .withEnvironmentVariable("AWS_REGION", "us-east-2")
+                .withEnvironmentVariable("CLAUDECODE", "1")
+                .run(() -> {
+                    BsonDocument expected = createExpectedClientMetadataDocument(APP_NAME);
+                    expected.put("env", BsonDocument.parse("{'name': 'aws.lambda', 'agent': 'claude_code', 'region': 'us-east-2'}"));
+                    assertEquals(expected, createActualClientMetadataDocument());
+
+                    performHello();
+                });
+    }
+
+    @Test
+    public void test11AgentOnly() {
+        withWrapper()
+                .withEnvironmentVariable("CLAUDECODE", "1")
+                .run(() -> {
+                    BsonDocument expected = createExpectedClientMetadataDocument(APP_NAME);
+                    expected.put("env", BsonDocument.parse("{'agent': 'claude_code'}"));
+                    assertEquals(expected, createActualClientMetadataDocument());
 
                     performHello();
                 });

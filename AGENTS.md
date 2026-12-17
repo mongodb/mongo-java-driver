@@ -16,7 +16,7 @@ The default branch is `main` (not `master`). Always use `main` when comparing, d
 - **Branch naming:** `JAVA-XXXX` matching the Jira ticket (e.g., `JAVA-6143`)
 - **Commits:** Keep commits logical and reviewable — each commit should be a coherent unit of change
 - **TODO comments:** Must reference a Jira ticket if the work belongs to a different ticket:
-  `// TODO JAVA-XXXX reasoning for the todo`
+  `// TODO-JAVA-XXXX reasoning for the todo`
 
 ## Core Rules
 
