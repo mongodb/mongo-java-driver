@@ -28,9 +28,11 @@ import com.mongodb.SubjectProvider;
 import com.mongodb.connection.ClusterConnectionMode;
 import com.mongodb.connection.ConnectionDescription;
 import com.mongodb.internal.TimeoutContext;
+import com.mongodb.internal.annotations.DeadAsync;
+import com.mongodb.internal.annotations.GeneratedAsync;
+import com.mongodb.internal.annotations.HasAsync;
+import com.mongodb.internal.async.HoistedLocal;
 import com.mongodb.internal.async.SingleResultCallback;
-import com.mongodb.internal.diagnostics.logging.Logger;
-import com.mongodb.internal.diagnostics.logging.Loggers;
 import com.mongodb.lang.NonNull;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonBinary;
@@ -46,79 +48,188 @@ import javax.security.auth.Subject;
 import javax.security.auth.login.LoginException;
 import javax.security.sasl.SaslClient;
 import javax.security.sasl.SaslException;
+import java.security.PrivilegedAction;
+import java.security.PrivilegedActionException;
+import java.security.PrivilegedExceptionAction;
 
 import static com.mongodb.MongoCredential.JAVA_SUBJECT_KEY;
 import static com.mongodb.MongoCredential.JAVA_SUBJECT_PROVIDER_KEY;
 import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.internal.Locks.withInterruptibleLock;
-import static com.mongodb.internal.async.ErrorHandlingResultCallback.errorHandlingCallback;
+import static com.mongodb.internal.async.AsyncRunnable.beginAsync;
 import static com.mongodb.internal.connection.CommandHelper.executeCommand;
 import static com.mongodb.internal.connection.CommandHelper.executeCommandAsync;
 
 abstract class SaslAuthenticator extends Authenticator implements SpeculativeAuthenticator {
-    public static final Logger LOGGER = Loggers.getLogger("authenticator");
     private static final String SUBJECT_PROVIDER_CACHE_KEY = "SUBJECT_PROVIDER";
     SaslAuthenticator(final MongoCredentialWithCache credential, final ClusterConnectionMode clusterConnectionMode,
                       @Nullable final ServerApi serverApi) {
         super(credential, clusterConnectionMode, serverApi);
     }
 
-    public void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
-                             final OperationContext originalOperationContext) {
-        doAsSubject(() -> {
-            OperationContext operationContext = originalOperationContext;
-            SaslClient saslClient = createSaslClient(connection.getDescription().getServerAddress(), operationContext);
-            throwIfSaslClientIsNull(saslClient);
-            try {
-                BsonDocument responseDocument = connection.opened() ? null : getSpeculativeAuthenticateResponse();
-                if (responseDocument == null) {
-                    responseDocument = getNextSaslResponse(saslClient, connection, operationContext);
-                    operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
-                }
-
-                BsonInt32 conversationId = responseDocument.getInt32("conversationId");
-
-                while (!(responseDocument.getBoolean("done")).getValue()) {
-                    byte[] response = saslClient.evaluateChallenge((responseDocument.getBinary("payload")).getData());
-
-                    if (response == null) {
-                        throw new MongoSecurityException(getMongoCredential(),
-                                "SASL protocol error: no client response to challenge for credential "
-                                        + getMongoCredential());
-                    }
-
-                    responseDocument = sendSaslContinue(conversationId, response, connection, operationContext);
-                    operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
-                }
-                if (!saslClient.isComplete()) {
-                    saslClient.evaluateChallenge((responseDocument.getBinary("payload")).getData());
-                    if (!saslClient.isComplete()) {
-                        throw new MongoSecurityException(getMongoCredential(),
-                                "SASL protocol error: server completed challenges before client completed responses "
-                                        + getMongoCredential());
-                    }
-                }
-            } catch (Exception e) {
-                throw wrapException(e);
-            } finally {
-                disposeOfSaslClient(saslClient);
-            }
-            return null;
-        });
+    @HasAsync
+    void authenticate(final InternalConnection connection, final ConnectionDescription connectionDescription,
+                      final OperationContext originalOperationContext) {
+        SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
+        throwIfSaslClientIsNull(saslClient);
+        try {
+            runSaslConversation(connection, originalOperationContext, saslClient);
+        } finally {
+            disposeOfSaslClient(saslClient);
+        }
     }
 
+    @GeneratedAsync
     @Override
     void authenticateAsync(final InternalConnection connection, final ConnectionDescription connectionDescription,
+            final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
+        beginAsync().thenRun(c -> {
+            SaslClient saslClient = createSubjectBoundSaslClient(connection.getDescription().getServerAddress(), originalOperationContext);
+            throwIfSaslClientIsNull(saslClient);
+            beginAsync().thenRun(c2 -> {
+                runSaslConversationAsync(connection, originalOperationContext, saslClient, c2);
+            }).thenAlwaysRunAndFinish(() -> {
+                disposeOfSaslClient(saslClient);
+            }, c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated authenticateAsync")
+    @SuppressWarnings("unused")
+    void authenticateAsyncDefunct(final InternalConnection connection, final ConnectionDescription connectionDescription,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
         try {
             doAsSubject(() -> {
                 SaslClient saslClient = createSaslClient(connection.getDescription().getServerAddress(), operationContext);
                 throwIfSaslClientIsNull(saslClient);
-                getNextSaslResponseAsync(saslClient, connection, operationContext, callback);
+                getNextSaslResponseAsyncDefunct(saslClient, connection, operationContext, callback);
                 return null;
             });
         } catch (Throwable t) {
             callback.onResult(null, t);
+        }
+    }
+
+    @HasAsync
+    private void runSaslConversation(
+            final InternalConnection connection,
+            final OperationContext originalOperationContext,
+            final SaslClient saslClient) {
+        try {
+            OperationContext operationContext = originalOperationContext;
+            BsonDocument responseDocument = connection.opened() ? null : getSpeculativeAuthenticateResponse();
+            if (responseDocument == null) {
+                responseDocument = getNextSaslResponse(saslClient, connection, operationContext);
+                operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
+            }
+
+            responseDocument = continueSaslConversation(connection, saslClient, operationContext, responseDocument);
+            throwIfSaslClientIncomplete(saslClient, responseDocument);
+        } catch (Exception e) {
+            throw wrapException(e);
+        }
+    }
+
+    @GeneratedAsync
+    private void runSaslConversationAsync(final InternalConnection connection,
+            final OperationContext originalOperationContext,
+            final SaslClient saslClient, final SingleResultCallback<Void> callback) {
+        HoistedLocal<BsonDocument> responseDocument = HoistedLocal.unassigned();
+        HoistedLocal<OperationContext> operationContext = HoistedLocal.unassigned();
+        beginAsync().thenRun(c -> {
+            operationContext.set(originalOperationContext);
+            responseDocument.set(connection.opened() ? null : getSpeculativeAuthenticateResponse());
+            c.complete(c);
+        }).thenRunIf(() -> responseDocument.getNullable() == null,
+            beginAsync().<BsonDocument>thenSupply(c -> {
+                getNextSaslResponseAsync(saslClient, connection, operationContext.get(), c);
+            }).thenConsume((responseDocument2, c) -> {
+                responseDocument.set(responseDocument2);
+                operationContext.set(operationContext.get().withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout));
+                c.complete(c);
+            })
+        ).<BsonDocument>thenSupply(c -> {
+            continueSaslConversationAsync(connection, saslClient, operationContext.get(), responseDocument.get(), c);
+        }).thenConsume((responseDocument2, c) -> {
+            responseDocument.set(responseDocument2);
+            throwIfSaslClientIncomplete(saslClient, responseDocument2);
+            c.complete(c);
+        }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
+            throw wrapException(e);
+        }).finish(callback);
+    }
+
+    private void throwIfSaslClientIncomplete(final SaslClient saslClient, final BsonDocument responseDocument) {
+        if (!saslClient.isComplete()) {
+            evaluateChallenge(saslClient, responseDocument);
+            if (!saslClient.isComplete()) {
+                throw new MongoSecurityException(getMongoCredential(),
+                        "SASL protocol error: server completed challenges before client completed responses "
+                                + getMongoCredential());
+            }
+        }
+    }
+
+    @HasAsync
+    private BsonDocument continueSaslConversation(
+            final InternalConnection connection,
+            final SaslClient saslClient,
+            final OperationContext originalOperationContext,
+            final BsonDocument initialResponseDocument) {
+        OperationContext operationContext = originalOperationContext;
+        BsonDocument responseDocument = initialResponseDocument;
+        BsonInt32 conversationId = responseDocument.getInt32("conversationId");
+
+        while (!(responseDocument.getBoolean("done")).getValue()) {
+            byte[] response = evaluateChallenge(saslClient, responseDocument);
+
+            if (response == null) {
+                throw new MongoSecurityException(getMongoCredential(),
+                        "SASL protocol error: no client response to challenge for credential "
+                                + getMongoCredential());
+            }
+
+            responseDocument = sendSaslContinue(conversationId, response, connection, operationContext);
+            operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
+        }
+        return responseDocument;
+    }
+
+    @GeneratedAsync
+    private void continueSaslConversationAsync(final InternalConnection connection,
+            final SaslClient saslClient,
+            final OperationContext originalOperationContext,
+            final BsonDocument initialResponseDocument, final SingleResultCallback<BsonDocument> callback) {
+        HoistedLocal<OperationContext> operationContext = new HoistedLocal<>(originalOperationContext);
+        HoistedLocal<BsonDocument> responseDocument = new HoistedLocal<>(initialResponseDocument);
+        HoistedLocal<BsonInt32> conversationId = HoistedLocal.unassigned();
+        beginAsync().thenRun(c -> {
+            conversationId.set(responseDocument.get().getInt32("conversationId"));
+            c.complete(c);
+        }).thenRunWhileLoop(() -> !(responseDocument.get().getBoolean("done")).getValue(), c -> {
+            beginAsync().<BsonDocument>thenSupply(c2 -> {
+                byte[] response = evaluateChallenge(saslClient, responseDocument.get());
+                if (response == null) {
+                    throw new MongoSecurityException(getMongoCredential(),
+                            "SASL protocol error: no client response to challenge for credential " + getMongoCredential());
+                }
+                sendSaslContinueAsync(conversationId.get(), response, connection, operationContext.get(), c2);
+            }).thenConsume((responseDocument2, c2) -> {
+                responseDocument.set(responseDocument2);
+                operationContext.set(operationContext.get().withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout));
+                c2.complete(c2);
+            }).finish(c);
+        }).<BsonDocument>thenSupply(c -> {
+            c.complete(responseDocument.get());
+        }).finish(callback);
+    }
+
+    @Nullable
+    private byte[] evaluateChallenge(final SaslClient saslClient, final BsonDocument responseDocument) {
+        try {
+            return saslClient.evaluateChallenge((responseDocument.getBinary("payload")).getData());
+        } catch (SaslException e) {
+            throw wrapException(e);
         }
     }
 
@@ -132,6 +243,22 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     protected void appendSaslStartOptions(final BsonDocument saslStartCommand) {
     }
 
+    /**
+     * Creates the SASL client under the Subject, if there is one, and binds the client's challenge steps to it.
+     * Only the client's own steps run under the Subject, never a call to the server, so that each step gets it
+     * on whatever thread the step runs.
+     */
+    @Nullable
+    private SaslClient createSubjectBoundSaslClient(final ServerAddress serverAddress, final OperationContext operationContext) {
+        Subject subject = getSubject();
+        if (subject == null) {
+            return createSaslClient(serverAddress, operationContext);
+        }
+        SaslClient saslClient = Subject.doAs(subject,
+                (PrivilegedAction<SaslClient>) () -> createSaslClient(serverAddress, operationContext));
+        return saslClient == null ? null : new SubjectBoundSaslClient(subject, saslClient);
+    }
+
     private void throwIfSaslClientIsNull(@Nullable final SaslClient saslClient) {
         if (saslClient == null) {
             throw new MongoSecurityException(getMongoCredential(),
@@ -139,6 +266,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         }
     }
 
+    @HasAsync
     private BsonDocument getNextSaslResponse(final SaslClient saslClient, final InternalConnection connection,
                                              final OperationContext operationContext) {
         try {
@@ -149,43 +277,64 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         }
     }
 
+    @GeneratedAsync
     private void getNextSaslResponseAsync(final SaslClient saslClient, final InternalConnection connection,
+            final OperationContext operationContext, final SingleResultCallback<BsonDocument> callback) {
+        beginAsync().<BsonDocument>thenSupply(c -> {
+            byte[] serverResponse;
+            try {
+                serverResponse = saslClient.hasInitialResponse() ? saslClient.evaluateChallenge(new byte[0]) : null;
+            } catch (Exception e) {
+                c.completeExceptionally(e);
+                return;
+            }
+            sendSaslStartAsync(serverResponse, connection, operationContext, c);
+        }).onErrorIf(t -> t instanceof Exception, (e, c) -> {
+            throw wrapException(e);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated getNextSaslResponseAsync")
+    @SuppressWarnings("unused")
+    private void getNextSaslResponseAsyncDefunct(final SaslClient saslClient, final InternalConnection connection,
             final OperationContext operationContext, final SingleResultCallback<Void> callback) {
-        SingleResultCallback<Void> errHandlingCallback = errorHandlingCallback(callback, LOGGER);
+        // bug: saslClient is not disposed on the terminal paths below; sync disposes in finally
         try {
             BsonDocument response = connection.opened() ? null : getSpeculativeAuthenticateResponse();
             if (response == null) {
                 byte[] serverResponse = (saslClient.hasInitialResponse() ? saslClient.evaluateChallenge(new byte[0]) : null);
                 sendSaslStartAsync(serverResponse, connection, operationContext, (result, t) -> {
                     if (t != null) {
-                        errHandlingCallback.onResult(null, wrapException(t));
+                        callback.onResult(null, wrapException(t));
                         return;
                     }
                     assertNotNull(result);
                     if (result.getBoolean("done").getValue()) {
-                        verifySaslClientComplete(saslClient, result, errHandlingCallback);
+                        verifySaslClientComplete(saslClient, result, callback);
                     } else {
                         OperationContext saslContinueOperationContext =
                                 operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
-                        new Continuator(saslClient, result, connection, saslContinueOperationContext, errHandlingCallback).start();
+                        new Continuator(saslClient, result, connection, saslContinueOperationContext, callback).start();
                     }
                 });
             } else if (response.getBoolean("done").getValue()) {
-                verifySaslClientComplete(saslClient, response, errHandlingCallback);
+                verifySaslClientComplete(saslClient, response, callback);
             } else {
-                new Continuator(saslClient, response, connection, operationContext, errHandlingCallback).start();
+                new Continuator(saslClient, response, connection, operationContext, callback).start();
             }
         } catch (Exception e) {
             callback.onResult(null, wrapException(e));
         }
     }
 
+    @DeadAsync("only used by getNextSaslResponseAsyncDefunct and Continuator; generated runSaslConversation path inlines the check")
     private void verifySaslClientComplete(final SaslClient saslClient, final BsonDocument result,
                                           final SingleResultCallback<Void> callback) {
         if (saslClient.isComplete()) {
             callback.onResult(null, null);
         } else {
             try {
+                // bug: on a reply thread this runs without the Subject; sync evaluates every challenge under the Subject
                 saslClient.evaluateChallenge(result.getBinary("payload").getData());
                 if (saslClient.isComplete()) {
                     callback.onResult(null, null);
@@ -235,6 +384,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         return () -> null;
     }
 
+    @HasAsync
     private BsonDocument sendSaslStart(@Nullable final byte[] outToken, final InternalConnection connection,
             final OperationContext operationContext) {
         BsonDocument startDocument = createSaslStartCommandDocument(outToken);
@@ -243,13 +393,20 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                     operationContext);
     }
 
-    private BsonDocument sendSaslContinue(final BsonInt32 conversationId, final byte[] outToken, final InternalConnection connection,
-            final OperationContext operationContext) {
-            return executeCommand(getMongoCredential().getSource(), createSaslContinueDocument(conversationId, outToken),
-                    getClusterConnectionMode(), getServerApi(), connection, operationContext);
+    @GeneratedAsync
+    private void sendSaslStartAsync(@Nullable final byte[] outToken, final InternalConnection connection,
+            final OperationContext operationContext, final SingleResultCallback<BsonDocument> callback) {
+        beginAsync().<BsonDocument>thenSupply(c -> {
+            BsonDocument startDocument = createSaslStartCommandDocument(outToken);
+            appendSaslStartOptions(startDocument);
+            executeCommandAsync(getMongoCredential().getSource(), startDocument, getClusterConnectionMode(), getServerApi(), connection,
+                    operationContext, c);
+        }).finish(callback);
     }
 
-    private void sendSaslStartAsync(@Nullable final byte[] outToken, final InternalConnection connection,
+    @DeadAsync("replaced by generated sendSaslStartAsync")
+    @SuppressWarnings("unused")
+    private void sendSaslStartAsyncDefunct(@Nullable final byte[] outToken, final InternalConnection connection,
             final OperationContext operationContext, final SingleResultCallback<BsonDocument> callback) {
         BsonDocument startDocument = createSaslStartCommandDocument(outToken);
         appendSaslStartOptions(startDocument);
@@ -258,7 +415,25 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                 operationContext, callback::onResult);
     }
 
+    @HasAsync
+    private BsonDocument sendSaslContinue(final BsonInt32 conversationId, final byte[] outToken, final InternalConnection connection,
+            final OperationContext operationContext) {
+            return executeCommand(getMongoCredential().getSource(), createSaslContinueDocument(conversationId, outToken),
+                    getClusterConnectionMode(), getServerApi(), connection, operationContext);
+    }
+
+    @GeneratedAsync
     private void sendSaslContinueAsync(final BsonInt32 conversationId, final byte[] outToken, final InternalConnection connection,
+            final OperationContext operationContext, final SingleResultCallback<BsonDocument> callback) {
+        beginAsync().<BsonDocument>thenSupply(c -> {
+            executeCommandAsync(getMongoCredential().getSource(), createSaslContinueDocument(conversationId, outToken),
+                    getClusterConnectionMode(), getServerApi(), connection, operationContext, c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated sendSaslContinueAsync")
+    @SuppressWarnings("unused")
+    private void sendSaslContinueAsyncDefunct(final BsonInt32 conversationId, final byte[] outToken, final InternalConnection connection,
             final OperationContext operationContext, final SingleResultCallback<BsonDocument> callback) {
         executeCommandAsync(getMongoCredential().getSource(), createSaslContinueDocument(conversationId, outToken),
                 getClusterConnectionMode(), getServerApi(), connection, operationContext, callback::onResult);
@@ -312,6 +487,8 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
         return bytes;
     }
 
+    @DeadAsync("recursive CPS loop used only by getNextSaslResponseAsyncDefunct;"
+            + " replaced by generated runSaslConversationAsync while-loop chain")
     private final class Continuator implements SingleResultCallback<BsonDocument> {
         private final SaslClient saslClient;
         private final BsonDocument saslStartDocument;
@@ -352,6 +529,8 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
             try {
                 doAsSubject(() -> {
                     try {
+                        // bug: a null evaluateChallenge result is not checked, so new BsonBinary(null) throws an
+                        // IllegalArgumentException; sync throws a MongoSecurityException for it
                         sendSaslContinueAsync(saslStartDocument.getInt32("conversationId"),
                                 saslClient.evaluateChallenge((result.getBinary("payload")).getData()), connection,
                                 operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout),
@@ -362,9 +541,73 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                     return null;
                 });
             } catch (Throwable t) {
+                // bug: not passed through wrapException
                 callback.onResult(null, t);
                 disposeOfSaslClient(saslClient);
             }
+        }
+    }
+
+    /**
+     * Evaluates each challenge under the Subject: GSSAPI (Kerberos) reads its credentials from it.
+     */
+    private static final class SubjectBoundSaslClient implements SaslClient {
+        private final Subject subject;
+        private final SaslClient wrapped;
+
+        SubjectBoundSaslClient(final Subject subject, final SaslClient wrapped) {
+            this.subject = subject;
+            this.wrapped = wrapped;
+        }
+
+        @Override
+        public String getMechanismName() {
+            return wrapped.getMechanismName();
+        }
+
+        @Override
+        public boolean hasInitialResponse() {
+            return wrapped.hasInitialResponse();
+        }
+
+        @Override
+        @Nullable
+        public byte[] evaluateChallenge(final byte[] challenge) throws SaslException {
+            try {
+                return Subject.doAs(subject, (PrivilegedExceptionAction<byte[]>) () -> wrapped.evaluateChallenge(challenge));
+            } catch (PrivilegedActionException e) {
+                Exception cause = e.getException();
+                if (cause instanceof SaslException) {
+                    throw (SaslException) cause;
+                }
+                throw new SaslException("Exception evaluating the SASL challenge", cause);
+            }
+        }
+
+        @Override
+        public boolean isComplete() {
+            return wrapped.isComplete();
+        }
+
+        @Override
+        public byte[] unwrap(final byte[] incoming, final int offset, final int len) throws SaslException {
+            return wrapped.unwrap(incoming, offset, len);
+        }
+
+        @Override
+        public byte[] wrap(final byte[] outgoing, final int offset, final int len) throws SaslException {
+            return wrapped.wrap(outgoing, offset, len);
+        }
+
+        @Override
+        @Nullable
+        public Object getNegotiatedProperty(final String propName) {
+            return wrapped.getNegotiatedProperty(propName);
+        }
+
+        @Override
+        public void dispose() throws SaslException {
+            wrapped.dispose();
         }
     }
 
