@@ -255,6 +255,7 @@ public class InternalStreamConnection implements InternalConnection {
 
     @Override
     public void openAsync(final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
+        // note: the generated openAsync guards with isTrue("Open already called", stream == null), as sync does
         assertNull(stream);
         OperationContext operationContext = originalOperationContext;
         try {
@@ -268,9 +269,11 @@ public class InternalStreamConnection implements InternalConnection {
                                     if (initialException != null) {
                                         close();
                                         BackpressureErrorLabeler.applyLabelsIfEligible(initialException);
+                                        // bug: delivered unwrapped; sync wraps a non-MongoException via fromThrowableNonNull
                                         callback.onResult(null, initialException);
                                     } else {
                                         assertNotNull(initialResult);
+                                        // bug: a throw here escapes this callback without close() or completing callback
                                         initAfterHandshakeStart(initialResult);
                                         finishHandshakeAsync(
                                                 initialResult,
@@ -288,12 +291,14 @@ public class InternalStreamConnection implements InternalConnection {
                 }
             });
         } catch (Throwable t) {
+            // note: the generated openAsync passes a streamFactory.create() failure on without close() or labels, as sync does
             close();
             BackpressureErrorLabeler.applyLabelsIfEligible(t);
             callback.onResult(null, t);
         }
     }
 
+    @DeadAsync("only used by openAsyncDefunct; generated openAsync calls connectionInitializer.finishHandshakeAsync directly")
     private void finishHandshakeAsync(final InternalConnectionInitializationDescription initialResult,
                                       final OperationContext operationContext,
                                       final SingleResultCallback<Void> callback) {
@@ -301,9 +306,11 @@ public class InternalStreamConnection implements InternalConnection {
                 (completedResult, completedException) ->  {
                     if (completedException != null) {
                         close();
+                        // bug: delivered unwrapped; sync wraps a non-MongoException via fromThrowableNonNull
                         callback.onResult(null, completedException);
                     } else {
                         assertNotNull(completedResult);
+                        // bug: a throw here escapes this callback without close() or completing callback
                         initAfterHandshakeFinish(completedResult);
                         callback.onResult(null, null);
                     }
