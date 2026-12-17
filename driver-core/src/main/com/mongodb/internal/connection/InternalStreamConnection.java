@@ -227,6 +227,7 @@ public class InternalStreamConnection implements InternalConnection {
         return generation;
     }
 
+    @HasAsync
     @Override
     public void open(final OperationContext originalOperationContext) {
         isTrue("Open already called", stream == null);
@@ -253,8 +254,49 @@ public class InternalStreamConnection implements InternalConnection {
         }
     }
 
+    @GeneratedAsync
     @Override
     public void openAsync(final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
+        HoistedLocal<Boolean> beforeHandshake = HoistedLocal.unassigned();
+        HoistedLocal<OperationContext> operationContext = HoistedLocal.unassigned();
+        beginAsync().thenRun(c -> {
+            isTrue("Open already called", stream == null);
+            stream = streamFactory.create(serverId.getAddress());
+            operationContext.set(originalOperationContext);
+            beforeHandshake.set(true);
+            c.complete(c);
+        }).thenRun(c -> {
+            beginAsync().thenRun(c2 -> {
+                stream.openAsync(operationContext.get(), c2.asHandler());
+            }).<InternalConnectionInitializationDescription>thenSupply(c2 -> {
+                connectionInitializer.startHandshakeAsync(this, operationContext.get(), c2);
+            }).<InternalConnectionInitializationDescription>thenApply((initializationDescription, c2) -> {
+                try {
+                    beforeHandshake.set(false);
+                    operationContext.set(operationContext.get().withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout));
+                    initAfterHandshakeStart(initializationDescription);
+                } catch (Exception e) {
+                    c2.completeExceptionally(e);
+                    return;
+                }
+                connectionInitializer.finishHandshakeAsync(this, initializationDescription, operationContext.get(), c2);
+            }).thenConsume((initializationDescription, c2) -> {
+                initAfterHandshakeFinish(initializationDescription);
+                c2.complete(c2);
+            }).onErrorIf(t -> true, (t, c2) -> {
+                close();
+                if (beforeHandshake.get()) {
+                    BackpressureErrorLabeler.applyLabelsIfEligible(t);
+                }
+                rethrowIfError(t);
+                throw MongoException.fromThrowableNonNull(t);
+            }).finish(c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated openAsync")
+    @SuppressWarnings("unused")
+    public void openAsyncDefunct(final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
         // note: the generated openAsync guards with isTrue("Open already called", stream == null), as sync does
         assertNull(stream);
         OperationContext operationContext = originalOperationContext;
