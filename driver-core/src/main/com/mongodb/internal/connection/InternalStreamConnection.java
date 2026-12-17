@@ -1150,6 +1150,8 @@ public class InternalStreamConnection implements InternalConnection {
                 }
             }
             if (headerParsingFailure != null) {
+                // bug: parse failure delivered raw; sync wraps a non-MongoException
+                // (BufferUnderflowException on a truncated buffer) via translateReadException
                 close();
                 callback.onResult(null, headerParsingFailure);
                 return;
@@ -1214,6 +1216,8 @@ public class InternalStreamConnection implements InternalConnection {
                     }
                 }
                 if (bodyParsingFailure != null) {
+                    // bug: parse failure delivered raw; sync wraps a non-MongoException (BufferUnderflowException
+                    // or BufferOverflowException on inconsistent sizes) via translateReadException
                     close();
                     callback.onResult(null, bodyParsingFailure);
                     return;
