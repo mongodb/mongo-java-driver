@@ -118,19 +118,24 @@ public class OperationExecutorImpl implements OperationExecutor {
                                     try {
                                         binding.release();
                                     } finally {
-                                        if (t != null) {
-                                            Throwable exceptionToHandle = t instanceof MongoException
-                                                    ? OperationHelper.unwrap((MongoException) t) : t;
-                                            labelException(session, exceptionToHandle);
-                                            unpinServerAddressOnTransientTransactionError(session, exceptionToHandle);
-                                            if (span != null) {
-                                                span.error(t);
+                                        try {
+                                            if (t != null) {
+                                                Throwable exceptionToHandle = t instanceof MongoException
+                                                        ? OperationHelper.unwrap((MongoException) t) : t;
+                                                labelException(session, exceptionToHandle);
+                                                unpinServerAddressOnTransientTransactionError(session, exceptionToHandle);
+                                                if (span != null) {
+                                                    span.error(t);
+                                                }
                                             }
+                                            if (span != null) {
+                                                span.end();
+                                            }
+                                        } finally {
+                                            // signal the subscriber even if the bookkeeping above throws (a custom tracing handler,
+                                            // for example); errorHandlingCallback then logs that failure
+                                            sinkToCallback(sink).onResult(result, t);
                                         }
-                                        if (span != null) {
-                                            span.end();
-                                        }
-                                        sinkToCallback(sink).onResult(result, t);
                                     }
                                 }, LOGGER)));
                             }
@@ -166,19 +171,24 @@ public class OperationExecutorImpl implements OperationExecutor {
                                     try {
                                         binding.release();
                                     } finally {
-                                        if (t != null) {
-                                            Throwable exceptionToHandle = t instanceof MongoException
-                                                    ? OperationHelper.unwrap((MongoException) t) : t;
-                                            labelException(session, exceptionToHandle);
-                                            unpinServerAddressOnTransientTransactionError(session, exceptionToHandle);
-                                            if (span != null) {
-                                                span.error(t);
+                                        try {
+                                            if (t != null) {
+                                                Throwable exceptionToHandle = t instanceof MongoException
+                                                        ? OperationHelper.unwrap((MongoException) t) : t;
+                                                labelException(session, exceptionToHandle);
+                                                unpinServerAddressOnTransientTransactionError(session, exceptionToHandle);
+                                                if (span != null) {
+                                                    span.error(t);
+                                                }
                                             }
+                                            if (span != null) {
+                                                span.end();
+                                            }
+                                        } finally {
+                                            // signal the subscriber even if the bookkeeping above throws (a custom tracing handler,
+                                            // for example); errorHandlingCallback then logs that failure
+                                            sinkToCallback(sink).onResult(result, t);
                                         }
-                                        if (span != null) {
-                                            span.end();
-                                        }
-                                        sinkToCallback(sink).onResult(result, t);
                                     }
                                 }, LOGGER)));
                                 }

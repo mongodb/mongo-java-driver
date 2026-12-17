@@ -244,7 +244,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     }
 
     /**
-     * Creates the SASL client under the Subject, if there is one, and binds the client's challenge steps to it.
+     * Creates the SASL client under the Subject, if there is one, and binds every step of the client to it.
      * Only the client's own steps run under the Subject, never a call to the server, so that each step gets it
      * on whatever thread the step runs.
      */
@@ -549,7 +549,8 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
     }
 
     /**
-     * Evaluates each challenge under the Subject: GSSAPI (Kerberos) reads its credentials from it.
+     * Runs each step of the client (challenges, the initial-response and completion checks, disposal) under the Subject:
+     * GSSAPI (Kerberos) reads its credentials from it, and the sync path used to run the whole conversation under it.
      */
     private static final class SubjectBoundSaslClient implements SaslClient {
         private final Subject subject;
@@ -567,26 +568,18 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
 
         @Override
         public boolean hasInitialResponse() {
-            return wrapped.hasInitialResponse();
+            return Subject.doAs(subject, (PrivilegedAction<Boolean>) wrapped::hasInitialResponse);
         }
 
         @Override
         @Nullable
         public byte[] evaluateChallenge(final byte[] challenge) throws SaslException {
-            try {
-                return Subject.doAs(subject, (PrivilegedExceptionAction<byte[]>) () -> wrapped.evaluateChallenge(challenge));
-            } catch (PrivilegedActionException e) {
-                Exception cause = e.getException();
-                if (cause instanceof SaslException) {
-                    throw (SaslException) cause;
-                }
-                throw new SaslException("Exception evaluating the SASL challenge", cause);
-            }
+            return runUnderSubject(() -> wrapped.evaluateChallenge(challenge), "Exception evaluating the SASL challenge");
         }
 
         @Override
         public boolean isComplete() {
-            return wrapped.isComplete();
+            return Subject.doAs(subject, (PrivilegedAction<Boolean>) wrapped::isComplete);
         }
 
         @Override
@@ -607,7 +600,23 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
 
         @Override
         public void dispose() throws SaslException {
-            wrapped.dispose();
+            runUnderSubject(() -> {
+                wrapped.dispose();
+                return null;
+            }, "Exception disposing the SASL client");
+        }
+
+        @Nullable
+        private <T> T runUnderSubject(final PrivilegedExceptionAction<T> action, final String failureMessage) throws SaslException {
+            try {
+                return Subject.doAs(subject, action);
+            } catch (PrivilegedActionException e) {
+                Exception cause = e.getException();
+                if (cause instanceof SaslException) {
+                    throw (SaslException) cause;
+                }
+                throw new SaslException(failureMessage, cause);
+            }
         }
     }
 

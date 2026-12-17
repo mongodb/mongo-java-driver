@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The SASL client's steps (creation and every challenge) must run under the credential's {@link Subject}, on whatever
+ * The SASL client's steps (creation, every challenge and its other calls) must run under the credential's {@link Subject}, on whatever
  * thread they run. GSSAPI (Kerberos) reads its credentials from that Subject. Calls to the server do not run under it.
  */
 class SaslAuthenticatorSubjectTest {
@@ -94,6 +94,7 @@ class SaslAuthenticatorSubjectTest {
 
         assertSame(javaSubject, subjectAtCreation.get());
         assertEquals(asList(javaSubject, javaSubject, javaSubject), saslClient.subjects());
+        assertEveryOtherCallUnderTheSubject();
         assertTrue(saslClient.threadNames().contains(REPLY_THREAD_NAME), saslClient.threadNames().toString());
         assertEquals(Collections.nCopies(2, null), subjectsAtSend);
     }
@@ -108,7 +109,18 @@ class SaslAuthenticatorSubjectTest {
 
         assertSame(javaSubject, subjectAtCreation.get());
         assertEquals(asList(javaSubject, javaSubject, javaSubject), saslClient.subjects());
+        assertEveryOtherCallUnderTheSubject();
         assertEquals(Collections.nCopies(2, null), subjectsAtSend);
+    }
+
+    /**
+     * hasInitialResponse, isComplete and dispose each ran at least once, all under the Subject.
+     */
+    private void assertEveryOtherCallUnderTheSubject() {
+        List<String> calls = saslClient.otherCalls();
+        assertTrue(calls.contains("hasInitialResponse") && calls.contains("isComplete") && calls.contains("dispose"),
+                calls.toString());
+        assertEquals(Collections.nCopies(calls.size(), javaSubject), saslClient.otherCallSubjects());
     }
 
     @Test
@@ -203,6 +215,8 @@ class SaslAuthenticatorSubjectTest {
     private static final class RecordingSaslClient implements SaslClient {
         private final List<Subject> subjects = Collections.synchronizedList(new ArrayList<>());
         private final List<String> threadNames = Collections.synchronizedList(new ArrayList<>());
+        private final List<String> otherCalls = new ArrayList<>();
+        private final List<Subject> otherCallSubjects = new ArrayList<>();
         @Nullable
         private volatile SaslException failure;
 
@@ -212,6 +226,25 @@ class SaslAuthenticatorSubjectTest {
 
         List<Subject> subjects() {
             return new ArrayList<>(subjects);
+        }
+
+        List<String> otherCalls() {
+            synchronized (otherCalls) {
+                return new ArrayList<>(otherCalls);
+            }
+        }
+
+        List<Subject> otherCallSubjects() {
+            synchronized (otherCalls) {
+                return new ArrayList<>(otherCallSubjects);
+            }
+        }
+
+        private void recordOtherCall(final String name) {
+            synchronized (otherCalls) {
+                otherCalls.add(name);
+                otherCallSubjects.add(currentSubject());
+            }
         }
 
         List<String> threadNames() {
@@ -225,6 +258,7 @@ class SaslAuthenticatorSubjectTest {
 
         @Override
         public boolean hasInitialResponse() {
+            recordOtherCall("hasInitialResponse");
             return true;
         }
 
@@ -241,6 +275,7 @@ class SaslAuthenticatorSubjectTest {
 
         @Override
         public boolean isComplete() {
+            recordOtherCall("isComplete");
             return subjects.size() >= 3;
         }
 
@@ -261,7 +296,7 @@ class SaslAuthenticatorSubjectTest {
 
         @Override
         public void dispose() {
-            // nothing to release
+            recordOtherCall("dispose");
         }
     }
 }

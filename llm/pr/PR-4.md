@@ -25,6 +25,16 @@ Notes for reviewers; see commit messages for per-file detail.
 - Generation follows, bottom-up so each method's callees are already generated. The hand-written
   async is kept as `*AsyncDefunct` under `@DeadAsync`.
 
+## Follow-ups from review of the earlier PRs (one commit, on top)
+- `OperationExecutorImpl` (reactive boundary): the subscriber is signalled in a `finally`, so a
+  throwing tracing handler or error labeling can no longer leave it waiting; the wrap still logs
+  that failure.
+- `SubjectBoundSaslClient`: `hasInitialResponse`, `isComplete` and `dispose` also run under the
+  Subject, as the sync conversation used to; `SaslAuthenticatorSubjectTest` checks them.
+- `AsyncFunctionsTestBase`: async must keep every exception sync suppresses. One-directional: the
+  async API also suppresses the exception a failing finally or error check replaces, where a sync
+  try/finally drops it.
+
 ## Pure refactoring commits
 - PureRefactor: Extract parseHeader and assembleResponse from receiveResponseBuffers
 
