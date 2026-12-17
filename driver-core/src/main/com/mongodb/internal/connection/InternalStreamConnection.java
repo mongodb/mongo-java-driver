@@ -45,7 +45,11 @@ import com.mongodb.event.CommandListener;
 import com.mongodb.internal.ResourceUtil;
 import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.VisibleForTesting;
+import com.mongodb.internal.annotations.DeadAsync;
+import com.mongodb.internal.annotations.GeneratedAsync;
+import com.mongodb.internal.annotations.HasAsync;
 import com.mongodb.internal.async.AsyncSupplier;
+import com.mongodb.internal.async.HoistedLocal;
 import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.internal.logging.StructuredLogger;
 import com.mongodb.internal.observability.micrometer.Span;
@@ -223,6 +227,7 @@ public class InternalStreamConnection implements InternalConnection {
         return generation;
     }
 
+    @HasAsync
     @Override
     public void open(final OperationContext originalOperationContext) {
         isTrue("Open already called", stream == null);
@@ -249,8 +254,50 @@ public class InternalStreamConnection implements InternalConnection {
         }
     }
 
+    @GeneratedAsync
     @Override
     public void openAsync(final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
+        HoistedLocal<Boolean> beforeHandshake = HoistedLocal.unassigned();
+        HoistedLocal<OperationContext> operationContext = HoistedLocal.unassigned();
+        beginAsync().thenRun(c -> {
+            isTrue("Open already called", stream == null);
+            stream = streamFactory.create(serverId.getAddress());
+            operationContext.set(originalOperationContext);
+            beforeHandshake.set(true);
+            c.complete(c);
+        }).thenRun(c -> {
+            beginAsync().thenRun(c2 -> {
+                stream.openAsync(operationContext.get(), c2.asHandler());
+            }).<InternalConnectionInitializationDescription>thenSupply(c2 -> {
+                connectionInitializer.startHandshakeAsync(this, operationContext.get(), c2);
+            }).<InternalConnectionInitializationDescription>thenApply((initializationDescription, c2) -> {
+                try {
+                    beforeHandshake.set(false);
+                    operationContext.set(operationContext.get().withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout));
+                    initAfterHandshakeStart(initializationDescription);
+                } catch (Exception e) {
+                    c2.completeExceptionally(e);
+                    return;
+                }
+                connectionInitializer.finishHandshakeAsync(this, initializationDescription, operationContext.get(), c2);
+            }).thenConsume((initializationDescription, c2) -> {
+                initAfterHandshakeFinish(initializationDescription);
+                c2.complete(c2);
+            }).onErrorIf(t -> true, (t, c2) -> {
+                close();
+                if (beforeHandshake.get()) {
+                    BackpressureErrorLabeler.applyLabelsIfEligible(t);
+                }
+                rethrowIfError(t);
+                throw MongoException.fromThrowableNonNull(t);
+            }).finish(c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated openAsync")
+    @SuppressWarnings("unused")
+    public void openAsyncDefunct(final OperationContext originalOperationContext, final SingleResultCallback<Void> callback) {
+        // note: the generated openAsync guards with isTrue("Open already called", stream == null), as sync does
         assertNull(stream);
         OperationContext operationContext = originalOperationContext;
         try {
@@ -264,9 +311,11 @@ public class InternalStreamConnection implements InternalConnection {
                                     if (initialException != null) {
                                         close();
                                         BackpressureErrorLabeler.applyLabelsIfEligible(initialException);
+                                        // bug: delivered unwrapped; sync wraps a non-MongoException via fromThrowableNonNull
                                         callback.onResult(null, initialException);
                                     } else {
                                         assertNotNull(initialResult);
+                                        // bug: a throw here escapes this callback without close() or completing callback
                                         initAfterHandshakeStart(initialResult);
                                         finishHandshakeAsync(
                                                 initialResult,
@@ -284,12 +333,14 @@ public class InternalStreamConnection implements InternalConnection {
                 }
             });
         } catch (Throwable t) {
+            // note: the generated openAsync passes a streamFactory.create() failure on without close() or labels, as sync does
             close();
             BackpressureErrorLabeler.applyLabelsIfEligible(t);
             callback.onResult(null, t);
         }
     }
 
+    @DeadAsync("only used by openAsyncDefunct; generated openAsync calls connectionInitializer.finishHandshakeAsync directly")
     private void finishHandshakeAsync(final InternalConnectionInitializationDescription initialResult,
                                       final OperationContext operationContext,
                                       final SingleResultCallback<Void> callback) {
@@ -297,9 +348,11 @@ public class InternalStreamConnection implements InternalConnection {
                 (completedResult, completedException) ->  {
                     if (completedException != null) {
                         close();
+                        // bug: delivered unwrapped; sync wraps a non-MongoException via fromThrowableNonNull
                         callback.onResult(null, completedException);
                     } else {
                         assertNotNull(completedResult);
+                        // bug: a throw here escapes this callback without close() or completing callback
                         initAfterHandshakeFinish(completedResult);
                         callback.onResult(null, null);
                     }
@@ -879,6 +932,7 @@ public class InternalStreamConnection implements InternalConnection {
         return result;
     }
 
+    @HasAsync
     @Override
     public void sendMessage(final List<ByteBuf> byteBuffers, final int lastRequestId, final OperationContext operationContext) {
         notNull("stream is open", stream);
@@ -893,8 +947,30 @@ public class InternalStreamConnection implements InternalConnection {
         }
     }
 
+    @GeneratedAsync
     @Override
-    public void sendMessageAsync(
+    public void sendMessageAsync(final List<ByteBuf> byteBuffers, final int lastRequestId, final OperationContext operationContext,
+            final SingleResultCallback<Void> callback) {
+        beginAsync().thenRun(c -> {
+            notNull("stream is open", stream);
+            if (isClosed()) {
+                throw new MongoSocketClosedException("Cannot write to a closed stream", getServerAddress());
+            }
+            c.complete(c);
+        }).thenRun(c -> {
+            beginAsync().thenRun(c2 -> {
+                stream.writeAsync(byteBuffers, operationContext, c2.asHandler());
+            }).onErrorIf(t -> true, (t, c2) -> {
+                close();
+                throwTranslatedWriteException(t, operationContext);
+                c2.complete(c2);
+            }).finish(c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated sendMessageAsync")
+    @SuppressWarnings("unused")
+    public void sendMessageAsyncDefunct(
             final List<ByteBuf> byteBuffers,
             final int lastRequestId,
             final OperationContext operationContext,
@@ -917,6 +993,7 @@ public class InternalStreamConnection implements InternalConnection {
         }).finish(callback);
     }
 
+    @HasAsync
     @Override
     public ResponseBuffers receiveMessage(final int responseTo, final OperationContext operationContext) {
         assertNotNull(stream);
@@ -927,8 +1004,22 @@ public class InternalStreamConnection implements InternalConnection {
         return receiveResponseBuffers(operationContext);
     }
 
+    @GeneratedAsync
     @Override
     public void receiveMessageAsync(final int responseTo, final OperationContext operationContext,
+            final SingleResultCallback<ResponseBuffers> callback) {
+        beginAsync().<ResponseBuffers>thenSupply(c -> {
+            assertNotNull(stream);
+            if (isClosed()) {
+                throw new MongoSocketClosedException("Cannot read from a closed stream", getServerAddress());
+            }
+            receiveResponseBuffersAsync(operationContext, c);
+        }).finish(callback);
+    }
+
+    @DeadAsync("replaced by generated receiveMessageAsync")
+    @SuppressWarnings("unused")
+    public void receiveMessageAsyncDefunct(final int responseTo, final OperationContext operationContext,
             final SingleResultCallback<ResponseBuffers> callback) {
         assertNotNull(stream);
 
@@ -1052,50 +1143,79 @@ public class InternalStreamConnection implements InternalConnection {
                 getServerAddress(), e);
     }
 
+    @HasAsync
     private ResponseBuffers receiveResponseBuffers(final OperationContext operationContext) {
-        // The uncompressed buffer is allocated by us (not handed to ResponseBuffers until the last
-        // statement of the compressed branch), so it must be released if anything fails beforehand.
-        ByteBuf uncompressedBuffer = null;
         try {
             ByteBuf messageHeaderBuffer = stream.read(MESSAGE_HEADER_LENGTH, operationContext);
-            MessageHeader messageHeader;
-            try {
-                messageHeader = new MessageHeader(messageHeaderBuffer, description.getMaxMessageSize());
-            } finally {
-                messageHeaderBuffer.release();
-            }
+            MessageHeader messageHeader = parseHeader(messageHeaderBuffer);
 
             ByteBuf messageBuffer = stream.read(messageHeader.getMessageLength() - MESSAGE_HEADER_LENGTH, operationContext);
-            boolean releaseMessageBuffer = true;
-            try {
-                if (messageHeader.getOpCode() == OP_COMPRESSED.getValue()) {
-                    CompressedHeader compressedHeader = new CompressedHeader(messageBuffer, messageHeader);
-
-                    Compressor compressor = getCompressor(compressedHeader);
-
-                    uncompressedBuffer = getBuffer(compressedHeader.getUncompressedSize());
-                    compressor.uncompress(messageBuffer, uncompressedBuffer);
-
-                    uncompressedBuffer.flip();
-                    return new ResponseBuffers(new ReplyHeader(uncompressedBuffer, compressedHeader), uncompressedBuffer);
-                } else {
-                    ResponseBuffers responseBuffers = new ResponseBuffers(new ReplyHeader(messageBuffer, messageHeader), messageBuffer);
-                    releaseMessageBuffer = false;
-                    return responseBuffers;
-                }
-            } finally {
-                if (releaseMessageBuffer) {
-                    messageBuffer.release();
-                }
-            }
+            return assembleResponse(messageHeader, messageBuffer);
         } catch (Throwable t) {
-            if (uncompressedBuffer != null) {
-                uncompressedBuffer.release();
-            }
             close();
             rethrowIfError(t);
             throw translateReadException(t, operationContext);
         }
+    }
+
+    @GeneratedAsync
+    private void receiveResponseBuffersAsync(final OperationContext operationContext,
+            final SingleResultCallback<ResponseBuffers> callback) {
+        HoistedLocal<MessageHeader> messageHeader = HoistedLocal.unassigned();
+        beginAsync().<ByteBuf>thenSupply(c -> {
+            stream.readAsync(MESSAGE_HEADER_LENGTH, operationContext, c.asHandler());
+        }).<ByteBuf>thenApply((messageHeaderBuffer, c) -> {
+            messageHeader.set(parseHeader(messageHeaderBuffer));
+            stream.readAsync(messageHeader.get().getMessageLength() - MESSAGE_HEADER_LENGTH, operationContext, c.asHandler());
+        }).<ResponseBuffers>thenApply((messageBuffer, c) -> {
+            c.complete(assembleResponse(messageHeader.get(), messageBuffer));
+        }).onErrorIf(t -> true, (t, c) -> {
+            close();
+            rethrowIfError(t);
+            throw translateReadException(t, operationContext);
+        }).finish(callback);
+    }
+
+    private ResponseBuffers assembleResponse(final MessageHeader messageHeader, final ByteBuf messageBuffer) {
+        boolean releaseMessageBuffer = true;
+        try {
+            if (messageHeader.getOpCode() == OP_COMPRESSED.getValue()) {
+                CompressedHeader compressedHeader = new CompressedHeader(messageBuffer, messageHeader);
+
+                Compressor compressor = getCompressor(compressedHeader);
+
+                // The uncompressed buffer is allocated by us (not handed to ResponseBuffers until the last
+                // statement of this branch), so it must be released if anything fails beforehand.
+                ByteBuf uncompressedBuffer = getBuffer(compressedHeader.getUncompressedSize());
+                try {
+                    compressor.uncompress(messageBuffer, uncompressedBuffer);
+
+                    uncompressedBuffer.flip();
+                    return new ResponseBuffers(new ReplyHeader(uncompressedBuffer, compressedHeader), uncompressedBuffer);
+                } catch (Throwable t) {
+                    uncompressedBuffer.release();
+                    throw t;
+                }
+            } else {
+                ResponseBuffers responseBuffers = new ResponseBuffers(new ReplyHeader(messageBuffer, messageHeader), messageBuffer);
+                releaseMessageBuffer = false;
+                return responseBuffers;
+            }
+        } finally {
+            if (releaseMessageBuffer) {
+                messageBuffer.release();
+            }
+        }
+    }
+
+    private MessageHeader parseHeader(final ByteBuf messageHeaderBuffer) {
+        MessageHeader messageHeader;
+        try {
+            messageHeader = new MessageHeader(messageHeaderBuffer, description.getMaxMessageSize());
+        } finally {
+            messageHeaderBuffer.release();
+        }
+        return messageHeader;
     }
 
     private Compressor getCompressor(final CompressedHeader compressedHeader) {
@@ -1140,6 +1260,8 @@ public class InternalStreamConnection implements InternalConnection {
                 }
             }
             if (headerParsingFailure != null) {
+                // bug: parse failure delivered raw; sync wraps a non-MongoException
+                // (BufferUnderflowException on a truncated buffer) via translateReadException
                 close();
                 callback.onResult(null, headerParsingFailure);
                 return;
@@ -1204,6 +1326,8 @@ public class InternalStreamConnection implements InternalConnection {
                     }
                 }
                 if (bodyParsingFailure != null) {
+                    // bug: parse failure delivered raw; sync wraps a non-MongoException (BufferUnderflowException
+                    // or BufferOverflowException on inconsistent sizes) via translateReadException
                     close();
                     callback.onResult(null, bodyParsingFailure);
                     return;

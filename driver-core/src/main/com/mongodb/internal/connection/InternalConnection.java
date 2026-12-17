@@ -18,6 +18,7 @@ package com.mongodb.internal.connection;
 
 import com.mongodb.connection.ConnectionDescription;
 import com.mongodb.connection.ServerDescription;
+import com.mongodb.internal.annotations.HasAsync;
 import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.lang.Nullable;
 import org.bson.ByteBuf;
@@ -51,6 +52,7 @@ public interface InternalConnection extends BufferProvider {
      *
      * @param operationContext the operation context
      */
+    @HasAsync
     void open(OperationContext operationContext);
 
     /**
@@ -93,6 +95,7 @@ public interface InternalConnection extends BufferProvider {
      * @param message          the command message to send
      * @param operationContext the operation context
      */
+    @HasAsync
     @Nullable
     <T> T sendAndReceive(CommandMessage message, Decoder<T> decoder, OperationContext operationContext);
 
@@ -117,6 +120,7 @@ public interface InternalConnection extends BufferProvider {
      * @param lastRequestId the request id of the last message in byteBuffers
      * @param operationContext the operation context
      */
+    @HasAsync
     void sendMessage(List<ByteBuf> byteBuffers, int lastRequestId, OperationContext operationContext);
 
     /**
@@ -126,6 +130,7 @@ public interface InternalConnection extends BufferProvider {
      * @param operationContext the operation context
      * @return the response
      */
+    @HasAsync
     ResponseBuffers receiveMessage(int responseTo, OperationContext operationContext);
 
     /**

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.opentest4j.AssertionFailedError;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import static java.lang.String.format;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -299,11 +301,21 @@ public abstract class AsyncFunctionsTestBase {
         if (expectedException != null) {
             assertEquals(expectedException.getMessage(), actualException.get().getMessage());
             assertEquals(expectedException.getClass(), actualException.get().getClass());
+            // async must keep every exception sync suppresses; it may hold more, since the async API suppresses the
+            // exception a failing finally or error check replaces (AsyncSupplier), where a sync try/finally drops it
+            List<String> expectedSuppressed = describe(expectedException.getSuppressed());
+            List<String> actualSuppressed = describe(actualException.get().getSuppressed());
+            assertTrue(actualSuppressed.containsAll(expectedSuppressed),
+                    format("suppressed exceptions should have been kept. Expected: %s, actual: %s", expectedSuppressed, actualSuppressed));
         }
         assertEquals(expectedEvents, listener.getEventStrings(), "steps should have matched");
         assertEquals(expectedValue, actualValue.get());
 
         listener.clear();
+    }
+
+    private static List<String> describe(final Throwable[] exceptions) {
+        return Arrays.stream(exceptions).map(e -> e.getClass().getName() + ": " + e.getMessage()).collect(Collectors.toList());
     }
 
     protected <T> T await(final CompletableFuture<T> voidCompletableFuture, final String errorMessage) {
