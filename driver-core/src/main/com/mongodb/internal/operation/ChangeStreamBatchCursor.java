@@ -232,6 +232,16 @@ final class ChangeStreamBatchCursor<T> implements AggregateResponseBatchCursor<T
                 }
                 shouldBeResumed = true;
             }
+        while (true) {
+            try {
+                return function.apply(wrapped, operationContext);
+            } catch (Throwable t) {
+                rethrowIfError(t);
+                if (!isResumableError(t, maxWireVersion)) {
+                    throw MongoException.fromThrowableNonNull(t);
+                }
+                resumeChangeStream(operationContext);
+            }
         }
     }
 
