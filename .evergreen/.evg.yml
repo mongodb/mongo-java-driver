@@ -113,6 +113,8 @@ functions:
             cp -R ${PROJECT_DIRECTORY}/ $DRIVERS_TOOLS
           else
             git clone --depth 1 https://github.com/mongodb-labs/drivers-evergreen-tools.git $DRIVERS_TOOLS
+            # TEST TEST TEST TODO(apmasell): do not merge; remove and include upstream
+            sed -i -e 's/"autoIndexingEnabled" : false/"autoIndexingEnabled" : true/g' ${DRIVERS_TOOLS}/.evergreen/atlas/setup-atlas-cluster.sh
           fi
           echo "{ \"releases\": { \"default\": \"$MONGODB_BINARIES\" }}" > $MONGO_ORCHESTRATION_HOME/orchestration.config
 
