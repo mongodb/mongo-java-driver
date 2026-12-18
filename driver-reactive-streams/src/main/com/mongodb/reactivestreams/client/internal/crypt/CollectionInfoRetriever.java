@@ -16,18 +16,14 @@
 
 package com.mongodb.reactivestreams.client.internal.crypt;
 
-import com.mongodb.internal.time.Timeout;
-import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.MongoClient;
 import org.bson.BsonDocument;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import static com.mongodb.assertions.Assertions.notNull;
-import static com.mongodb.reactivestreams.client.internal.TimeoutHelper.databaseWithTimeoutDeferred;
 
 class CollectionInfoRetriever {
-
-    private static final String TIMEOUT_ERROR_MESSAGE = "Collection information retrieval exceeded the timeout limit.";
 
     private final MongoClient client;
 
@@ -35,8 +31,8 @@ class CollectionInfoRetriever {
         this.client = notNull("client", client);
     }
 
-    public Flux<BsonDocument> filter(final String databaseName, final BsonDocument filter, @Nullable final Timeout operationTimeout) {
-        return databaseWithTimeoutDeferred(client.getDatabase(databaseName), TIMEOUT_ERROR_MESSAGE, operationTimeout)
+    public Flux<BsonDocument> filter(final String databaseName, final BsonDocument filter) {
+        return Mono.just(client.getDatabase(databaseName))
                 .flatMapMany(database -> Flux.from(database.listCollections(BsonDocument.class).filter(filter)));
     }
 }

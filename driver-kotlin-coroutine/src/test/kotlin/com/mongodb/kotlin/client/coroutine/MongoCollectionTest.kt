@@ -74,13 +74,6 @@ class MongoCollectionTest {
         val kMongoCollectionFunctions =
             MongoCollection::class
                 .declaredFunctions
-                .map {
-                    if (it.name == "timeout") {
-                        "getTimeout"
-                    } else {
-                        it.name
-                    }
-                }
                 .toSet() +
                 MongoCollection::class
                     .declaredMemberProperties

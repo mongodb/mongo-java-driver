@@ -115,8 +115,7 @@ class ApiAliasAndCompanionSpec extends BaseSpec {
       "package",
       "ReadConcernLevel",
       "SingleObservable",
-      "Subscription",
-      "TimeoutMode"
+      "Subscription"
     )
 
     val classFilter = (f: Class[_ <: Object]) => {

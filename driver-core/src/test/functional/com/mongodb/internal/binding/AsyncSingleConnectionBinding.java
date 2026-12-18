@@ -110,7 +110,7 @@ public class AsyncSingleConnectionBinding extends AbstractReferenceCounted imple
 
     private void awaitLatch(final CountDownLatch latch) {
         try {
-            if (!latch.await(operationContext.getTimeoutContext().timeoutOrAlternative(10000), TimeUnit.MILLISECONDS)) {
+            if (!latch.await((long) 10000, TimeUnit.MILLISECONDS)) {
                 throw new MongoTimeoutException("Failed to get servers");
             }
         } catch (InterruptedException e) {

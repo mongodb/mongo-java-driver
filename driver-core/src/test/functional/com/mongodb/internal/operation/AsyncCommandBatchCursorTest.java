@@ -17,7 +17,6 @@
 package com.mongodb.internal.operation;
 
 import com.mongodb.MongoClientSettings;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.internal.IgnorableRequestContext;
 import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.TimeoutSettings;
@@ -25,13 +24,11 @@ import com.mongodb.internal.connection.NoOpSessionContext;
 import com.mongodb.internal.connection.OperationContext;
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Duration;
 
-import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -46,8 +43,9 @@ class AsyncCommandBatchCursorTest {
     @BeforeEach
     void setUp() {
         coreCursor = mock(AsyncCursor.class);
+        MongoClientSettings.Builder builder = MongoClientSettings.builder();
         timeoutContext = spy(new TimeoutContext(TimeoutSettings.create(
-                MongoClientSettings.builder().timeout(TIMEOUT.toMillis(), MILLISECONDS).build())));
+                builder.build())));
         operationContext = spy(new OperationContext(
                 IgnorableRequestContext.INSTANCE,
                 NoOpSessionContext.INSTANCE,
@@ -55,11 +53,11 @@ class AsyncCommandBatchCursorTest {
                 null));
     }
 
-    @ParameterizedTest(name = "closeShouldResetTimeoutContextToDefaultMaxTime with maxTimeMS={0}")
+    @Test
     @SuppressWarnings("try")
-    @ValueSource(ints = {10, 0})
-    void closeShouldResetTimeoutContextToDefaultMaxTime(final int maxTimeMS) {
+    void closeShouldResetTimeoutContextToDefaultMaxTime() {
         //given
+        int maxTimeMS = 10;
         try (AsyncCommandBatchCursor<Document> commandBatchCursor = createBatchCursor(maxTimeMS)) {
 
             //when
@@ -80,7 +78,6 @@ class AsyncCommandBatchCursorTest {
 
     private AsyncCommandBatchCursor<Document> createBatchCursor(final long maxTimeMS) {
         return new AsyncCommandBatchCursor<>(
-                TimeoutMode.CURSOR_LIFETIME,
                 maxTimeMS,
                 operationContext,
                 coreCursor);

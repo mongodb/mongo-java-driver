@@ -17,7 +17,6 @@
 package com.mongodb.internal.operation;
 
 import com.mongodb.MongoClientSettings;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.internal.IgnorableRequestContext;
 import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.TimeoutSettings;
@@ -26,15 +25,11 @@ import com.mongodb.internal.connection.OperationContext;
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Duration;
 
-import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -48,8 +43,9 @@ class CommandBatchCursorTest {
     @BeforeEach
     void setUp() {
         cursor = mock(Cursor.class);
+        MongoClientSettings.Builder builder = MongoClientSettings.builder();
         timeoutContext = spy(new TimeoutContext(TimeoutSettings.create(
-                MongoClientSettings.builder().timeout(TIMEOUT.toMillis(), MILLISECONDS).build())));
+                builder.build())));
         operationContext = spy(new OperationContext(
                 IgnorableRequestContext.INSTANCE,
                 NoOpSessionContext.INSTANCE,
@@ -59,7 +55,6 @@ class CommandBatchCursorTest {
 
     private CommandBatchCursor<Document> createBatchCursor(final long maxTimeMS) {
         return new CommandBatchCursor<>(
-                TimeoutMode.CURSOR_LIFETIME,
                 maxTimeMS,
                 operationContext,
                 cursor);
@@ -104,72 +99,6 @@ class CommandBatchCursorTest {
             OperationContext operationContextForNext = operationContextArgumentCaptor.getValue();
             operationContextForNext.getTimeoutContext()
                     .runMaxTimeMS(remainingMillis -> assertEquals(maxTimeMS, remainingMillis, "MaxTieMs override not applied"));
-        }
-    }
-
-    @Test
-    @SuppressWarnings("try")
-    void nextShouldNotUseTimeoutContextWithMaxTimeOverride() {
-        //given
-        int maxTimeMS = 0;
-        try (CommandBatchCursor<Document> commandBatchCursor = createBatchCursor(maxTimeMS)) {
-
-            //when
-            commandBatchCursor.next();
-
-            // then verify that the `maxTimeMS` override was not applied
-            ArgumentCaptor<OperationContext> operationContextArgumentCaptor = ArgumentCaptor.forClass(OperationContext.class);
-            verify(cursor).next(operationContextArgumentCaptor.capture());
-            OperationContext operationContextForNext = operationContextArgumentCaptor.getValue();
-            operationContextForNext.getTimeoutContext().runMaxTimeMS(remainingMillis -> {
-                // verify that the `maxTimeMS` override was reset
-                assertTrue(remainingMillis > maxTimeMS);
-                assertTrue(remainingMillis <= TIMEOUT.toMillis());
-            });
-        }
-    }
-
-    @Test
-    @SuppressWarnings("try")
-    void tryNextShouldNotUseTimeoutContextWithMaxTimeOverride() {
-        //given
-        int maxTimeMS = 0;
-        try (CommandBatchCursor<Document> commandBatchCursor = createBatchCursor(maxTimeMS)) {
-
-            //when
-            commandBatchCursor.tryNext();
-
-            // then verify that the `maxTimeMS` override was not applied
-            ArgumentCaptor<OperationContext> operationContextArgumentCaptor = ArgumentCaptor.forClass(OperationContext.class);
-            verify(cursor).tryNext(operationContextArgumentCaptor.capture());
-            OperationContext operationContextForNext = operationContextArgumentCaptor.getValue();
-            operationContextForNext.getTimeoutContext().runMaxTimeMS(remainingMillis -> {
-                // verify that the `maxTimeMS` override was reset
-                assertTrue(remainingMillis > maxTimeMS);
-                assertTrue(remainingMillis <= TIMEOUT.toMillis());
-            });
-        }
-    }
-
-    @ParameterizedTest(name = "closeShouldResetTimeoutContextToDefaultMaxTime with maxTimeMS={0}")
-    @SuppressWarnings("try")
-    @ValueSource(ints = {10, 0})
-    void closeShouldResetTimeoutContextToDefaultMaxTime(final int maxTimeMS) {
-        //given
-        try (CommandBatchCursor<Document> commandBatchCursor = createBatchCursor(maxTimeMS)) {
-
-            //when
-            commandBatchCursor.close();
-
-            // then verify that the `maxTimeMS` override was not applied
-            ArgumentCaptor<OperationContext> operationContextArgumentCaptor = ArgumentCaptor.forClass(OperationContext.class);
-            verify(cursor).close(operationContextArgumentCaptor.capture());
-            OperationContext operationContextForNext = operationContextArgumentCaptor.getValue();
-            operationContextForNext.getTimeoutContext().runMaxTimeMS(remainingMillis -> {
-                // verify that the `maxTimeMS` override was reset
-                assertTrue(remainingMillis > maxTimeMS);
-                assertTrue(remainingMillis <= TIMEOUT.toMillis());
-            });
         }
     }
 }

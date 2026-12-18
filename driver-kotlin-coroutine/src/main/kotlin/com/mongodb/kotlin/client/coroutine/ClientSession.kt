@@ -229,7 +229,6 @@ public class ClientSession(public val wrapped: reactiveClientSession) : jClientS
 
     /**
      * Gets the timeout context to use with this session:
-     * * `MongoClientSettings#getTimeoutMS`
      * * `ClientSessionOptions#getDefaultTimeout`
      *
      * Note: For internal use only

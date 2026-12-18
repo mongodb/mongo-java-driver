@@ -17,7 +17,6 @@ package com.mongodb.kotlin.client
 
 import com.mongodb.ExplainVerbosity
 import com.mongodb.client.AggregateIterable as JAggregateIterable
-import com.mongodb.client.cursor.TimeoutMode
 import com.mongodb.client.model.Collation
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.full.declaredFunctions
@@ -85,7 +84,6 @@ class AggregateIterableTest {
         iterable.maxAwaitTime(1, TimeUnit.SECONDS)
         iterable.maxTime(1)
         iterable.maxTime(1, TimeUnit.SECONDS)
-        iterable.timeoutMode(TimeoutMode.ITERATION)
         iterable.commandOption(stringCommandOptionName, stringCommandOptionValue)
         iterable.commandOption(intCommandOptionName, intCommandOptionValue)
 
@@ -105,7 +103,6 @@ class AggregateIterableTest {
         verify(wrapped).maxTime(1, TimeUnit.MILLISECONDS)
         verify(wrapped).maxTime(1, TimeUnit.SECONDS)
         verify(wrapped).let(bson)
-        verify(wrapped).timeoutMode(TimeoutMode.ITERATION)
         verify(wrapped).commandOption(stringCommandOptionName, stringCommandOptionValue)
         verify(wrapped).commandOption(intCommandOptionName, intCommandOptionValue)
 

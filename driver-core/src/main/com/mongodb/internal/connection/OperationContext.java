@@ -40,7 +40,6 @@ import com.mongodb.selector.ServerSelector;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static com.mongodb.MongoException.SYSTEM_OVERLOADED_ERROR_LABEL;
@@ -223,10 +222,6 @@ public class OperationContext {
         return serverDeprioritization;
     }
 
-    public OperationContext withNewlyStartedTimeout() {
-        return withTimeoutContext(timeoutContext.withNewlyStartedTimeout());
-    }
-
     /**
      * Create a new OperationContext with a SessionContext that does not send a session ID.
      * <p>
@@ -236,11 +231,6 @@ public class OperationContext {
     public OperationContext withConnectionEstablishmentSessionContext() {
         ReadConcern readConcern = getSessionContext().getReadConcern();
         return withSessionContext(new ReadConcernAwareNoOpSessionContext(readConcern));
-    }
-
-    public OperationContext withMinRoundTripTime(final ServerDescription serverDescription) {
-        return withTimeoutContext(
-                timeoutContext.withMinRoundTripTime(TimeUnit.NANOSECONDS.toMillis(serverDescription.getMinRoundTripTimeNanos())));
     }
 
     public OperationContext withOverride(final TimeoutContextOverride timeoutContextOverrideFunction) {

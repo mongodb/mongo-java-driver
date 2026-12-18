@@ -19,7 +19,6 @@ package com.mongodb.internal.operation;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoCommandException;
 import com.mongodb.MongoNamespace;
-import com.mongodb.MongoOperationTimeoutException;
 import com.mongodb.MongoSocketException;
 import com.mongodb.ServerAddress;
 import com.mongodb.connection.ConnectionDescription;
@@ -100,7 +99,7 @@ class CommandCursorTest {
 
         connectionSource = mock(ConnectionSource.class);
         timeoutContext = spy(new TimeoutContext(TimeoutSettings.create(
-                MongoClientSettings.builder().timeout(TIMEOUT.toMillis(), MILLISECONDS).build())));
+                MongoClientSettings.builder().build())));
         operationContext = spy(new OperationContext(
                 IgnorableRequestContext.INSTANCE,
                 NoOpSessionContext.INSTANCE,
@@ -127,52 +126,6 @@ class CommandCursorTest {
         //then
         cursor.close(operationContext);
         verify(mockConnection, times(1)).command(eq(NAMESPACE.getDatabaseName()), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void shouldNotSkipKillsCursorsCommandWhenTimeoutExceptionDoesNotHaveNetworkErrorCause() {
-        //given
-        when(mockConnection.command(eq(NAMESPACE.getDatabaseName()), any(), any(), any(), any(), any())).thenThrow(
-                new MongoOperationTimeoutException("test"));
-        when(serverDescription.getType()).thenReturn(ServerType.LOAD_BALANCER);
-
-        Cursor<Document> cursor = createCoreCursor();
-
-        //when
-        assertThrows(MongoOperationTimeoutException.class, () -> cursor.next(operationContext));
-
-        cursor.close(operationContext);
-
-
-        //then
-        verify(mockConnection, times(2)).command(any(),
-                any(), any(), any(), any(), any());
-        verify(mockConnection, times(1)).command(eq(NAMESPACE.getDatabaseName()),
-                argThat(bsonDocument -> bsonDocument.containsKey("getMore")), any(), any(), any(), any());
-        verify(mockConnection, times(1)).command(eq(NAMESPACE.getDatabaseName()),
-                argThat(bsonDocument -> bsonDocument.containsKey("killCursors")), any(), any(), any(), any());
-    }
-
-    @Test
-    void shouldSkipKillsCursorsCommandWhenTimeoutExceptionHaveNetworkErrorCause() {
-        //given
-        when(mockConnection.command(eq(NAMESPACE.getDatabaseName()), any(), any(), any(), any(), any())).thenThrow(
-                new MongoOperationTimeoutException("test", new MongoSocketException("test", new ServerAddress())));
-        when(serverDescription.getType()).thenReturn(ServerType.LOAD_BALANCER);
-
-        Cursor<Document> cursor = createCoreCursor();
-
-        //when
-        assertThrows(MongoOperationTimeoutException.class, () -> cursor.next(operationContext));
-        cursor.close(operationContext);
-
-        //then
-        verify(mockConnection, times(1)).command(any(),
-                any(), any(), any(), any(), any());
-        verify(mockConnection, times(1)).command(eq(NAMESPACE.getDatabaseName()),
-                argThat(bsonDocument -> bsonDocument.containsKey("getMore")), any(), any(), any(), any());
-        verify(mockConnection, never()).command(eq(NAMESPACE.getDatabaseName()),
-                argThat(bsonDocument -> bsonDocument.containsKey("killCursors")), any(), any(), any(), any());
     }
 
     @Test

@@ -28,7 +28,6 @@ import com.mongodb.ServerAddress;
 import com.mongodb.WriteConcern;
 import com.mongodb.WriteError;
 import com.mongodb.bulk.WriteConcernError;
-import com.mongodb.client.cursor.TimeoutMode;
 import com.mongodb.client.model.bulk.ClientBulkWriteOptions;
 import com.mongodb.client.model.bulk.ClientBulkWriteResult;
 import com.mongodb.client.model.bulk.ClientDeleteResult;
@@ -510,7 +509,7 @@ public final class ClientBulkWriteOperation implements WriteOperation<ClientBulk
             final Connection connection,
             final ClientBulkWriteCommandOkResponse response) {
         // drained here to produce the result, so its getMore commands stay under this operation's span
-        try (BatchCursor<BsonDocument> cursor = new CommandBatchCursor<>(TimeoutMode.CURSOR_LIFETIME, 0, operationContext,
+        try (BatchCursor<BsonDocument> cursor = new CommandBatchCursor<>(0, operationContext,
                 new CommandCursor<>(response.getDocument(), SERVER_DEFAULT_CURSOR_BATCH_SIZE, codecRegistry.get(BsonDocument.class),
                         options.getComment().orElse(null), connectionSource, connection, retryReadsSetting, maxAdaptiveRetriesSetting,
                         true))) {
@@ -527,7 +526,7 @@ public final class ClientBulkWriteOperation implements WriteOperation<ClientBulk
             final SingleResultCallback<List<List<BsonDocument>>> callback) {
         beginAsync().<List<List<BsonDocument>>>thenSupply(c -> {
             // drained here to produce the result, so its getMore commands stay under this operation's span
-            AsyncBatchCursor<BsonDocument> cursor = new AsyncCommandBatchCursor<>(TimeoutMode.CURSOR_LIFETIME, 0, operationContext,
+            AsyncBatchCursor<BsonDocument> cursor = new AsyncCommandBatchCursor<>(0, operationContext,
                     new AsyncCommandCursor<>(response.getDocument(), SERVER_DEFAULT_CURSOR_BATCH_SIZE,
                             codecRegistry.get(BsonDocument.class), options.getComment().orElse(null), connectionSource, connection,
                             retryReadsSetting, maxAdaptiveRetriesSetting, true));
