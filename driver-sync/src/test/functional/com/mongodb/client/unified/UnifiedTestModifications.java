@@ -77,6 +77,10 @@ public final class UnifiedTestModifications {
                 .file("client-side-encryption/tests/unified", "QE-Text-prefixPreview")
                 .file("client-side-encryption/tests/unified", "QE-Text-suffixPreview")
                 .file("client-side-encryption/tests/unified", "QE-Text-substringPreview");
+        def.skipJira("https://jira.mongodb.org/browse/JAVA-6136 The unified test runner does not support the accessToken "
+                        + "form of the Azure and GCP KMS providers (schema version 1.28)")
+                .file("client-side-encryption/tests/unified", "accessToken-azure")
+                .file("client-side-encryption/tests/unified", "accessToken-gcp");
 
         // client-side-operation-timeout (CSOT)
         def.skipDeprecated("CSOT is being removed")

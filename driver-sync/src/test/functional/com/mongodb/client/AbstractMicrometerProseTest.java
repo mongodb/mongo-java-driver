@@ -20,6 +20,7 @@ import com.mongodb.AuthenticationMechanism;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoCredential;
 import com.mongodb.MongoException;
+import com.mongodb.MongoNamespace;
 import com.mongodb.MongoTimeoutException;
 import com.mongodb.ServerAddress;
 import com.mongodb.internal.EnvironmentProvider;
@@ -30,6 +31,9 @@ import com.mongodb.lang.Nullable;
 import com.mongodb.observability.micrometer.MongodbObservationContext;
 import com.mongodb.observability.micrometer.MongodbObservation;
 import com.mongodb.observability.ObservabilitySettings;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Updates;
+import com.mongodb.client.model.bulk.ClientNamespacedWriteModel;
 import com.mongodb.client.observability.SpanTree;
 import com.mongodb.client.observability.SpanTree.SpanNode;
 import com.mongodb.event.ConnectionCheckedInEvent;
@@ -38,6 +42,8 @@ import com.mongodb.event.ConnectionCreatedEvent;
 import com.mongodb.internal.connection.TestConnectionPoolListener;
 import com.mongodb.connection.ClusterConnectionMode;
 import com.mongodb.connection.ClusterSettings;
+import com.mongodb.event.CommandListener;
+import com.mongodb.event.CommandStartedEvent;
 import com.mongodb.observability.micrometer.MicrometerObservabilitySettings;
 import io.micrometer.common.KeyValues;
 import io.micrometer.observation.Observation;
@@ -78,6 +84,9 @@ import static com.mongodb.ClusterFixture.isLoadBalanced;
 import static com.mongodb.ClusterFixture.isSharded;
 import static com.mongodb.ClusterFixture.serverVersionAtLeast;
 import static com.mongodb.client.Fixture.getMongoClientSettingsBuilder;
+import static com.mongodb.client.model.bulk.ClientBulkWriteOptions.clientBulkWriteOptions;
+import static com.mongodb.client.model.bulk.ClientUpdateOneOptions.clientUpdateOneOptions;
+import static com.mongodb.observability.micrometer.MongodbObservation.HighCardinalityKeyNames.CURSOR_ID;
 import static com.mongodb.observability.micrometer.MongodbObservation.HighCardinalityKeyNames.QUERY_TEXT;
 import static com.mongodb.internal.observability.micrometer.TracingManager.ENV_OBSERVABILITY_ENABLED;
 import static com.mongodb.internal.observability.micrometer.TracingManager.ENV_OBSERVABILITY_QUERY_TEXT_MAX_LENGTH;
@@ -247,6 +256,157 @@ public abstract class AbstractMicrometerProseTest {
                     .findFirst()
                     .orElseThrow(() -> new AssertionError("Attribute " + QUERY_TEXT.asString() + " not found."));
             assertEquals(11, queryTag.getValue().length(), "Query text length should be 11."); // 7 truncated string + " ..."
+        }
+    }
+
+    @DisplayName("Test 3: getMore inside a withTransaction callback nests under the transaction span")
+    @Test
+    void testGetMoreInsideWithTransactionNestsUnderTransactionSpan() {
+        assumeTrue(isDiscoverableReplicaSet() || isSharded());
+        assumeTrue(serverVersionAtLeast(4, 4));
+        try (MongoClient client = createMongoClient(tracedSettings("otel-test3"));
+             ClientSession session = client.startSession()) {
+            MongoCollection<Document> collection = client.getDatabase(getDefaultDatabaseName()).getCollection("test");
+            collection.drop();
+            collection.insertMany(asList(new Document("_id", 1), new Document("_id", 2), new Document("_id", 3)));
+
+            // three documents with a batchSize of 2 send exactly one getMore inside the transaction
+            runInTransaction(session, () -> collection.find(session).batchSize(2).into(new ArrayList<>()));
+            assertNoSpanIsCurrent();
+
+            List<FinishedSpan> spans = inMemoryOtel.getFinishedSpans();
+            FinishedSpan transaction = onlySpanNamed(spans, "transaction");
+            FinishedSpan find = childSpan(spans, transaction, operationSpanName("find"));
+            FinishedSpan getMore = childSpan(spans, transaction, operationSpanName("getMore"));
+            // the getMore operation span is a sibling of the find operation span, not nested under it
+            assertTrue(childSpans(spans, find, operationSpanName("getMore")).isEmpty(),
+                    "the getMore operation span must not be nested under the find operation span");
+            childSpan(spans, getMore, "getMore");
+        }
+    }
+
+    @DisplayName("Test 4: getMore records the cursor id it sent, not the cursor id returned")
+    @Test
+    void testGetMoreRecordsTheCursorIdItSent() {
+        // the reactive cursor does not expose its server cursor, so the sent id is taken from the getMore command itself
+        List<Long> sentCursorIds = Collections.synchronizedList(new ArrayList<>());
+        MongoClientSettings settings = MongoClientSettings.builder(tracedSettings("otel-test4"))
+                .addCommandListener(new CommandListener() {
+                    @Override
+                    public void commandStarted(final CommandStartedEvent event) {
+                        if (event.getCommandName().equals("getMore")) {
+                            sentCursorIds.add(event.getCommand().getInt64("getMore").getValue());
+                        }
+                    }
+                })
+                .build();
+        try (MongoClient client = createMongoClient(settings)) {
+            MongoCollection<Document> collection = client.getDatabase(getDefaultDatabaseName()).getCollection("test");
+            collection.drop();
+            collection.insertMany(asList(new Document("_id", 1), new Document("_id", 2), new Document("_id", 3)));
+
+            // the getMore drains the cursor, so the server's reply to it returns a cursor id of 0
+            collection.find().batchSize(2).into(new ArrayList<>());
+            assertNoSpanIsCurrent();
+
+            assertEquals(1, sentCursorIds.size(), "exactly one getMore expected, got " + sentCursorIds);
+            String sentCursorId = String.valueOf(sentCursorIds.get(0));
+            List<FinishedSpan> spans = inMemoryOtel.getFinishedSpans();
+            FinishedSpan operation = onlySpanNamed(spans, operationSpanName("getMore"));
+            FinishedSpan command = childSpan(spans, operation, "getMore");
+            assertEquals(sentCursorId, operation.getTags().get(CURSOR_ID.asString()), "cursor id of " + operation);
+            assertEquals(sentCursorId, command.getTags().get(CURSOR_ID.asString()), "cursor id of " + command);
+        }
+    }
+
+    /**
+     * Verifies that the {@code getMore} spans of a cursor the application iterates inside one of its own spans join that span,
+     * like the {@code find} that created the cursor.
+     *
+     * <p>This test is not from the specification.</p>
+     */
+    @Test
+    void testGetMoreSpansJoinTheApplicationSpan() {
+        try (MongoClient client = createMongoClient(tracedSettings("otel-get-more-application-span"))) {
+            MongoCollection<Document> collection = client.getDatabase(getDefaultDatabaseName()).getCollection("test");
+            collection.drop();
+            collection.insertMany(asList(new Document("_id", 1), new Document("_id", 2), new Document("_id", 3),
+                    new Document("_id", 4), new Document("_id", 5)));
+
+            // five documents with a batchSize of 2 send two getMores
+            Observation.createNotStarted("application", observationRegistry)
+                    .observe(() -> collection.find().batchSize(2).into(new ArrayList<>()));
+            assertNoSpanIsCurrent();
+
+            List<FinishedSpan> spans = inMemoryOtel.getFinishedSpans();
+            FinishedSpan application = onlySpanNamed(spans, "application");
+            childSpan(spans, application, operationSpanName("find"));
+            assertEquals(2, childSpans(spans, application, operationSpanName("getMore")).size(),
+                    "two getMore operation spans expected under " + application + ", got " + spans);
+        }
+    }
+
+    /**
+     * Verifies that the {@code getMore} spans of a cursor that targets no collection, such as one from {@code listCollections},
+     * are named after the database only and carry no collection.
+     *
+     * <p>This test is not from the specification.</p>
+     */
+    @Test
+    void testGetMoreOfCursorWithoutCollectionHasNoCollection() {
+        try (MongoClient client = createMongoClient(tracedSettings("otel-list-collections-get-more"))) {
+            MongoDatabase database = client.getDatabase(getDefaultDatabaseName());
+            for (String name : asList("listCollections1", "listCollections2", "listCollections3")) {
+                database.getCollection(name).insertOne(new Document());
+            }
+
+            // a batchSize of 1 over at least three collections sends at least one getMore
+            database.listCollectionNames().batchSize(1).into(new ArrayList<>());
+            assertNoSpanIsCurrent();
+
+            List<FinishedSpan> spans = inMemoryOtel.getFinishedSpans();
+            List<FinishedSpan> getMoreOperations = spans.stream()
+                    .filter(s -> s.getName().startsWith("getMore "))
+                    .collect(Collectors.toList());
+            assertFalse(getMoreOperations.isEmpty(), "getMore operation spans expected, got " + spans);
+            for (FinishedSpan operation : getMoreOperations) {
+                assertEquals("getMore " + getDefaultDatabaseName(), operation.getName());
+                FinishedSpan command = childSpan(spans, operation, "getMore");
+                assertNull(operation.getTags().get("db.collection.name"), "collection of " + operation);
+                assertNull(command.getTags().get("db.collection.name"), "collection of " + command);
+            }
+        }
+    }
+
+    /**
+     * Verifies that a {@code getMore} the driver sends to iterate a cursor internally, to produce the result of one public API
+     * call, is nested under that call's operation span instead of getting an operation span of its own.
+     *
+     * <p>This test is not from the specification.</p>
+     */
+    @Test
+    void testGetMoreOfInternallyIteratedCursorNestsUnderTheOperationSpan() {
+        assumeTrue(serverVersionAtLeast(8, 0));
+        try (MongoClient client = createMongoClient(tracedSettings("otel-internal-get-more"))) {
+            MongoDatabase database = client.getDatabase(getDefaultDatabaseName());
+            database.getCollection("test").drop();
+            int maxBsonObjectSize = database.runCommand(new Document("hello", 1)).getInteger("maxBsonObjectSize");
+            MongoNamespace namespace = new MongoNamespace(getDefaultDatabaseName(), "test");
+            // two verbose results of half the maximum document size each do not fit in the first batch, which requires a getMore
+            client.bulkWrite(asList(
+                            ClientNamespacedWriteModel.updateOne(namespace, Filters.eq(String.join("", Collections.nCopies(
+                                    maxBsonObjectSize / 2, "a"))), Updates.set("x", 1), clientUpdateOneOptions().upsert(true)),
+                            ClientNamespacedWriteModel.updateOne(namespace, Filters.eq(String.join("", Collections.nCopies(
+                                    maxBsonObjectSize / 2, "b"))), Updates.set("x", 1), clientUpdateOneOptions().upsert(true))),
+                    clientBulkWriteOptions().verboseResults(true));
+            assertNoSpanIsCurrent();
+
+            List<FinishedSpan> spans = inMemoryOtel.getFinishedSpans();
+            assertTrue(spans.stream().noneMatch(s -> s.getName().startsWith("getMore ")),
+                    "no getMore operation span expected, got " + spans);
+            FinishedSpan operation = onlySpanNamed(spans, "bulkWrite admin");
+            childSpan(spans, operation, "bulkWrite");
+            childSpan(spans, operation, "getMore");
         }
     }
 
@@ -698,7 +858,15 @@ public abstract class AbstractMicrometerProseTest {
         });
     }
 
-    private MongoClientSettings tracedSettings(final String applicationName) {
+    protected ObservationRegistry getObservationRegistry() {
+        return observationRegistry;
+    }
+
+    protected List<FinishedSpan> getFinishedSpans() {
+        return inMemoryOtel.getFinishedSpans();
+    }
+
+    protected MongoClientSettings tracedSettings(final String applicationName) {
         // tracing is enabled by default; clear any override left by another test
         environmentOverride.set(ENV_OBSERVABILITY_ENABLED, null);
         return getMongoClientSettingsBuilder()
