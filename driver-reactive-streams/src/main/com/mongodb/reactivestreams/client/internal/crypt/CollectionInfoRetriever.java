@@ -35,9 +35,7 @@ class CollectionInfoRetriever {
     }
 
     public Flux<BsonDocument> filter(final String databaseName, final BsonDocument filter) {
-        final MongoDatabase database1 = client.getDatabase(databaseName);
-
-        return Mono.defer(() -> Mono.just(database1))
+        return Mono.defer(() -> Mono.just(client.getDatabase(databaseName)))
                 .flatMapMany(database -> Flux.from(database.listCollections(BsonDocument.class).filter(filter)));
     }
 }
