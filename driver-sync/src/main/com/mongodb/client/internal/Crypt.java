@@ -30,7 +30,6 @@ import com.mongodb.internal.crypt.capi.MongoCryptContext;
 import com.mongodb.internal.crypt.capi.MongoDataKeyOptions;
 import com.mongodb.internal.crypt.capi.MongoKeyDecryptor;
 import com.mongodb.internal.crypt.capi.MongoRewrapManyDataKeyOptions;
-import com.mongodb.internal.time.Timeout;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonBinary;
 import org.bson.BsonDocument;
@@ -194,7 +193,7 @@ public class Crypt implements Closeable {
      * @param options the options
      * @return the encrypted value
      */
-    BsonBinary encryptExplicitly(final BsonValue value, final EncryptOptions options, @Nullable final Timeout timeoutOperation) {
+    BsonBinary encryptExplicitly(final BsonValue value, final EncryptOptions options) {
         notNull("value", value);
         notNull("options", options);
 
@@ -213,7 +212,7 @@ public class Crypt implements Closeable {
      * @param options    the options
      * @return the encrypted expression
      */
-    BsonDocument encryptExpression(final BsonDocument expression, final EncryptOptions options, @Nullable final Timeout timeoutOperation) {
+    BsonDocument encryptExpression(final BsonDocument expression, final EncryptOptions options) {
         notNull("expression", expression);
         notNull("options", options);
 
@@ -231,7 +230,7 @@ public class Crypt implements Closeable {
      * @param value the encrypted value
      * @return the decrypted value
      */
-    BsonValue decryptExplicitly(final BsonBinary value, @Nullable final Timeout timeoutOperation) {
+    BsonValue decryptExplicitly(final BsonBinary value) {
         notNull("value", value);
         try (MongoCryptContext decryptionContext = mongoCrypt.createExplicitDecryptionContext(new BsonDocument("v", value))) {
             return assertNotNull(executeStateMachine(decryptionContext, null).get("v"));
@@ -247,7 +246,7 @@ public class Crypt implements Closeable {
      * @return the decrypted value
      * @since 4.7
      */
-    BsonDocument rewrapManyDataKey(final BsonDocument filter, final RewrapManyDataKeyOptions options, @Nullable final Timeout operationTimeout) {
+    BsonDocument rewrapManyDataKey(final BsonDocument filter, final RewrapManyDataKeyOptions options) {
         notNull("filter", filter);
         try {
             try (MongoCryptContext rewrapManyDatakeyContext = mongoCrypt.createRewrapManyDatakeyContext(filter,

@@ -28,7 +28,6 @@ import java.util.List;
 import static com.mongodb.assertions.Assertions.notNull;
 
 class KeyRetriever {
-    private static final String TIMEOUT_ERROR_MESSAGE = "Key retrieval exceeded the timeout limit.";
     private final MongoClient client;
     private final MongoNamespace namespace;
 

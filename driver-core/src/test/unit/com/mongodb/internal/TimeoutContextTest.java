@@ -26,8 +26,6 @@ import static com.mongodb.ClusterFixture.TIMEOUT_SETTINGS_WITH_MAX_AWAIT_TIME;
 import static com.mongodb.ClusterFixture.TIMEOUT_SETTINGS_WITH_MAX_COMMIT;
 import static com.mongodb.ClusterFixture.TIMEOUT_SETTINGS_WITH_MAX_TIME;
 import static com.mongodb.ClusterFixture.TIMEOUT_SETTINGS_WITH_MAX_TIME_AND_AWAIT_TIME;
-import static com.mongodb.ClusterFixture.sleep;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -109,20 +107,6 @@ final class TimeoutContextTest {
         long originalValue = Long.MAX_VALUE - 100;
         timeoutContext = new TimeoutContext(TIMEOUT_SETTINGS.withReadTimeoutMS(originalValue));
         assertEquals(Long.MAX_VALUE, timeoutContext.withAdditionalReadTimeout(101).getReadTimeoutMS());
-    }
-
-    @Test
-    @DisplayName("throws when calculating timeout if expired")
-    void testThrowsWhenExpired() {
-        TimeoutContext noTimeout = new TimeoutContext(TIMEOUT_SETTINGS);
-        sleep(100);
-
-        assertDoesNotThrow(noTimeout::getReadTimeoutMS);
-        assertDoesNotThrow(noTimeout::getWriteTimeoutMS);
-        assertDoesNotThrow(noTimeout::getConnectTimeoutMs);
-        assertDoesNotThrow(() -> getMaxTimeMS(noTimeout));
-        assertDoesNotThrow(noTimeout::getMaxCommitTimeMS);
-        assertDoesNotThrow(() -> noTimeout.timeoutOrAlternative(1));
     }
 
     @Test

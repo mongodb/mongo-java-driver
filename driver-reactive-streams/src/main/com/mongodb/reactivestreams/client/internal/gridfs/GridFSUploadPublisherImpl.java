@@ -135,20 +135,18 @@ public final class GridFSUploadPublisherImpl implements GridFSUploadPublisher<Vo
     }
 
     private Mono<Void> createCheckAndCreateIndexesMono() {
-        final MongoCollection<Document> collection1 = filesCollection.withDocumentClass(Document.class).withReadPreference(primary());
-        return Mono.defer(() -> Mono.just(collection1))
+        return Mono.just(filesCollection.withDocumentClass(Document.class).withReadPreference(primary()))
                 .map(collection -> clientSession != null ? collection.find(clientSession) : collection.find())
                 .flatMap(findPublisher -> Mono.from(findPublisher.projection(PROJECTION).first()))
-                .switchIfEmpty(Mono.defer(() ->
-                        checkAndCreateIndex(filesCollection.withReadPreference(primary()), FILES_INDEX)
+                .switchIfEmpty(checkAndCreateIndex(filesCollection.withReadPreference(primary()), FILES_INDEX)
                                 .then(checkAndCreateIndex(chunksCollection.withReadPreference(primary()), CHUNKS_INDEX))
                                 .then(Mono.empty())
-                ))
+                )
                 .then();
     }
 
     private <T> Mono<Boolean> hasIndex(final MongoCollection<T> collection, final Document index) {
-        return Mono.defer(() -> Mono.just(collection))
+        return Mono.just(collection)
                 .map(wrappedCollection -> {
                     if (clientSession != null) {
                         return wrappedCollection.listIndexes(clientSession);
@@ -186,7 +184,7 @@ public final class GridFSUploadPublisherImpl implements GridFSUploadPublisher<Vo
     }
 
     private <T> Mono<String> createIndexMono(final MongoCollection<T> collection, final Document index) {
-        return Mono.defer(() -> Mono.just(collection)).flatMap(wrappedCollection ->
+        return Mono.just(collection).flatMap(wrappedCollection ->
              Mono.from(clientSession == null ? wrappedCollection.createIndex(index) : wrappedCollection.createIndex(clientSession, index))
         );
     }
@@ -230,7 +228,7 @@ public final class GridFSUploadPublisherImpl implements GridFSUploadPublisher<Vo
 
     private Mono<InsertOneResult> createSaveFileDataMono(final AtomicBoolean terminated,
                                                          final long lengthInBytes) {
-        Mono<MongoCollection<GridFSFile>> filesCollectionMono = Mono.defer(() -> Mono.just(filesCollection));
+        Mono<MongoCollection<GridFSFile>> filesCollectionMono = Mono.just(filesCollection);
         if (terminated.compareAndSet(false, true)) {
             GridFSFile gridFSFile = new GridFSFile(fileId, filename, lengthInBytes, chunkSizeBytes, new Date(), metadata);
             if (clientSession != null) {
@@ -244,7 +242,7 @@ public final class GridFSUploadPublisherImpl implements GridFSUploadPublisher<Vo
     }
 
     private Mono<DeleteResult> createCancellationMono(final AtomicBoolean terminated) {
-        Mono<MongoCollection<Document>> chunksCollectionMono = Mono.defer(() -> Mono.just(chunksCollection));
+        Mono<MongoCollection<Document>> chunksCollectionMono = Mono.just(chunksCollection);
         if (terminated.compareAndSet(false, true)) {
             BsonDocument chunksFilter = GridFSFilters.eq("files_id", fileId);
             if (clientSession != null) {

@@ -64,7 +64,6 @@ public class AsyncCommandBatchCursor<T> implements AsyncAggregateResponseBatchCu
     public void close() {
         wrapped.close(operationContext
                 .withOverride(timeoutContext -> timeoutContext
-                        .withNewlyStartedTimeout()
                         .withDefaultMaxTime()
                 ));
     }

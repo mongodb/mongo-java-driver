@@ -134,7 +134,7 @@ public final class GridFSPublisherCreator {
         BsonDocument filter = GridFSFilters.eq("_id", id);
         BsonDocument chunksFilter = GridFSFilters.eq("files_id", id);
 
-        return Mono.defer(()-> Mono.just(filesCollection)
+        return Mono.just(filesCollection)
                 .flatMap(wrappedCollection -> {
                 if (clientSession == null) {
                     return Mono.from(wrappedCollection.deleteOne(filter));
@@ -152,7 +152,7 @@ public final class GridFSPublisherCreator {
                 } else {
                     return Mono.from(wrappedCollection.deleteMany(clientSession, chunksFilter));
                 }
-            }).then());
+            }).then();
     }
 
     public static Publisher<Void> createRenamePublisher(final MongoCollection<GridFSFile> filesCollection,
@@ -184,14 +184,14 @@ public final class GridFSPublisherCreator {
                                                       final MongoCollection<Document> chunksCollection,
                                                       @Nullable final ClientSession clientSession) {
 
-        return Mono.defer(() -> Mono.just(filesCollection)
+        return Mono.just(filesCollection)
                 .flatMap(wrappedCollection -> {
                     if (clientSession == null) {
                         return Mono.from(wrappedCollection.drop());
                     } else {
                         return Mono.from(wrappedCollection.drop(clientSession));
                     }
-                }).then(Mono.defer(() -> Mono.just(chunksCollection)))
+                }).then(Mono.just(chunksCollection))
                 .flatMap(wrappedCollection -> {
                     if (clientSession == null) {
                         return Mono.from(wrappedCollection.drop());
@@ -199,6 +199,6 @@ public final class GridFSPublisherCreator {
                         return Mono.from(wrappedCollection.drop(clientSession));
                     }
 
-                }));
+                });
     }
 }

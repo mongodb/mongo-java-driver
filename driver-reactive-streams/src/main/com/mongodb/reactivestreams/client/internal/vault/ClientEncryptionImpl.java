@@ -33,7 +33,6 @@ import com.mongodb.client.model.vault.RewrapManyDataKeyOptions;
 import com.mongodb.client.model.vault.RewrapManyDataKeyResult;
 import com.mongodb.client.result.DeleteResult;
 import com.mongodb.internal.VisibleForTesting;
-import com.mongodb.internal.time.Timeout;
 import com.mongodb.reactivestreams.client.FindPublisher;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoClients;
@@ -106,7 +105,7 @@ public class ClientEncryptionImpl implements ClientEncryption {
 
     @Override
     public Mono<BsonBinary> createDataKey(final String kmsProvider, final DataKeyOptions dataKeyOptions) {
-        return Mono.defer(() -> crypt.createDataKey(kmsProvider, dataKeyOptions))
+        return crypt.createDataKey(kmsProvider, dataKeyOptions)
                 .flatMap(dataKeyDocument -> {
                     MongoNamespace namespace = new MongoNamespace(options.getKeyVaultNamespace());
 
@@ -125,21 +124,21 @@ public class ClientEncryptionImpl implements ClientEncryption {
         notNull("value", value);
         notNull("options", options);
 
-        return Mono.defer(() -> crypt.encryptExplicitly(value, options));
+        return crypt.encryptExplicitly(value, options);
     }
 
     @Override
     public Publisher<BsonDocument> encryptExpression(final Bson expression, final EncryptOptions options) {
-        return Mono.defer(() -> crypt.encryptExpression(
+        return crypt.encryptExpression(
                 expression.toBsonDocument(BsonDocument.class, collection.getCodecRegistry()),
                 options
-        ));
+        );
     }
 
     @Override
     public Publisher<BsonValue> decrypt(final BsonBinary value) {
         notNull("value", value);
-        return Mono.defer(() -> crypt.decryptExplicitly(value));
+        return crypt.decryptExplicitly(value);
     }
 
     @Override
@@ -199,9 +198,7 @@ public class ClientEncryptionImpl implements ClientEncryption {
     @Override
     public Publisher<RewrapManyDataKeyResult> rewrapManyDataKey(final Bson filter, final RewrapManyDataKeyOptions options) {
         return Mono.fromRunnable(() -> validateRewrapManyDataKeyOptions(options))
-                .then(Mono.defer(()-> {
-                    Timeout operationTimeout = null;
-                    return  crypt.rewrapManyDataKey(filter.toBsonDocument(BsonDocument.class, collection.getCodecRegistry()), options)
+                .then(crypt.rewrapManyDataKey(filter.toBsonDocument(BsonDocument.class, collection.getCodecRegistry()), options)
                         .flatMap(results -> {
                             if (results.isEmpty()) {
                                 return Mono.fromCallable(RewrapManyDataKeyResult::new);
@@ -217,7 +214,6 @@ public class ClientEncryptionImpl implements ClientEncryption {
                             }).collect(Collectors.toList());
                             return Mono.from(collection
                                             .bulkWrite(updateModels)).map(RewrapManyDataKeyResult::new);
-                        });
                 }));
     }
 
@@ -244,7 +240,6 @@ public class ClientEncryptionImpl implements ClientEncryption {
             }
             String keyIdBsonKey = "keyId";
             return Mono.defer(() -> {
-                Timeout operationTimeout = null;
                 // `Mono.defer` results in `maybeUpdatedEncryptedFields` and `dataKeyMightBeCreated` (mutable state)
                 // being created once per `Subscriber`, which allows the produced `Mono` to support multiple `Subscribers`.
                 BsonDocument maybeUpdatedEncryptedFields = mutableDeepCopy(encryptedFields);
@@ -278,9 +273,9 @@ public class ClientEncryptionImpl implements ClientEncryption {
                         //
                         // Similarly, the `Subscriber` of the returned `Publisher` is guaranteed to observe all those write actions
                         // via the `maybeUpdatedEncryptedFields` reference, which is emitted as a result of `thenReturn`.
-                        .thenEmpty(Mono.defer(() -> Mono.fromDirect(database
+                        .thenEmpty(Mono.fromDirect(database
                                 .createCollection(collectionName, new CreateCollectionOptions(createCollectionOptions)
-                                        .encryptedFields(maybeUpdatedEncryptedFields))))
+                                        .encryptedFields(maybeUpdatedEncryptedFields)))
                         )
                         .onErrorMap(t -> dataKeyMightBeCreated.get(), t -> mapUnlessError(t, e ->
                                 new MongoUpdatedEncryptedFieldsException(maybeUpdatedEncryptedFields,
@@ -290,7 +285,7 @@ public class ClientEncryptionImpl implements ClientEncryption {
             });
         } else {
 
-            return Mono.defer(() -> Mono.just(database))
+            return Mono.just(database)
                     .flatMap(wrappedDatabase -> Mono.fromDirect(wrappedDatabase
                             .createCollection(collectionName, createCollectionOptions)))
                     .thenReturn(encryptedFields);

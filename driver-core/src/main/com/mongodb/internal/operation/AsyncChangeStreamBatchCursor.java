@@ -88,14 +88,14 @@ final class AsyncChangeStreamBatchCursor<T> implements AsyncAggregateResponseBat
 
     @Override
     public void next(final SingleResultCallback<List<T>> callback) {
-        resumeableOperation(AsyncCursor::next, callback, initialOperationContext.withNewlyStartedTimeout(), false);
+        resumeableOperation(AsyncCursor::next, callback, initialOperationContext, false);
     }
 
     @Override
     public void close() {
         if (isClosed.compareAndSet(false, true)) {
             try {
-                nullifyAndCloseWrapped(initialOperationContext.withNewlyStartedTimeout());
+                nullifyAndCloseWrapped(initialOperationContext);
             } finally {
                 binding.release();
             }

@@ -119,13 +119,13 @@ final class AsyncOperationHelper {
                         withAsyncSuppliedResource(
                                 source::getConnection,
                                 wrapConnectionSourceException,
-                                operationContext.withMinRoundTripTime(source.getServerDescription()),
+                                operationContext,
                                 sourceReleasingCallback,
                                 (connection, connectionAndSourceReleasingCallback) ->
                                         asyncFunction.apply(
                                                 source,
                                                 connection,
-                                                operationContext.withMinRoundTripTime(source.getServerDescription()),
+                                                operationContext,
                                                 connectionAndSourceReleasingCallback)));
     }
 
@@ -441,9 +441,9 @@ final class AsyncOperationHelper {
                 source.release();
                 ServerDescription serverDescription = source.getServerDescription();
                 if (t != null) {
-                    callable.call(null, originalOperationContext.withMinRoundTripTime(serverDescription), t);
+                    callable.call(null, originalOperationContext, t);
                 } else {
-                    callable.call(connection, originalOperationContext.withMinRoundTripTime(serverDescription), null);
+                    callable.call(connection, originalOperationContext, null);
                 }
             });
         }

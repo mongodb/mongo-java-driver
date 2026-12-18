@@ -177,7 +177,6 @@ final class ClientSessionPublisherImpl extends BaseClientSessionImpl implements 
                     getOverloadRetryPolicyState().openCommitScope();
                 }
                 commitInProgress = true;
-                resetTimeout();
                 TimeoutContext timeoutContext = getTimeoutContext();
                 WriteConcern writeConcern = assertNotNull(getWriteConcern());
                 return executor
@@ -228,7 +227,6 @@ final class ClientSessionPublisherImpl extends BaseClientSessionImpl implements 
                     throw new MongoInternalException("Invariant violated. Transaction options read concern can not be null");
                 }
 
-                resetTimeout();
                 TimeoutContext timeoutContext = getTimeoutContext();
                 WriteConcern writeConcern = assertNotNull(getWriteConcern());
                 return executor

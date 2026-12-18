@@ -150,7 +150,6 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
                 if (readConcern == null) {
                     throw new MongoInternalException("Invariant violated.  Transaction options read concern can not be null");
                 }
-                resetTimeout();
                 WriteConcern writeConcern = assertNotNull(getWriteConcern());
                 operationExecutor
                         .execute(new AbortTransactionOperation(writeConcern, maxAdaptiveRetriesSetting)
@@ -228,9 +227,6 @@ final class ClientSessionImpl extends BaseClientSessionImpl implements ClientSes
                     getOverloadRetryPolicyState().openCommitScope();
                 }
                 commitInProgress = true;
-                if (resetTimeout) {
-                    resetTimeout();
-                }
                 WriteConcern writeConcern = assertNotNull(getWriteConcern());
                 operationExecutor
                         .execute(new CommitTransactionOperation(writeConcern, maxAdaptiveRetriesSetting, alreadyCommitted)

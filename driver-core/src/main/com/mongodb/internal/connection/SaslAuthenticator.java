@@ -26,7 +26,6 @@ import com.mongodb.ServerApi;
 import com.mongodb.SubjectProvider;
 import com.mongodb.connection.ClusterConnectionMode;
 import com.mongodb.connection.ConnectionDescription;
-import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.async.SingleResultCallback;
 import com.mongodb.internal.diagnostics.logging.Logger;
 import com.mongodb.internal.diagnostics.logging.Loggers;
@@ -72,7 +71,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                 BsonDocument responseDocument = connection.opened() ? null : getSpeculativeAuthenticateResponse();
                 if (responseDocument == null) {
                     responseDocument = getNextSaslResponse(saslClient, connection, operationContext);
-                    operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
                 }
 
                 BsonInt32 conversationId = responseDocument.getInt32("conversationId");
@@ -87,7 +85,6 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                     }
 
                     responseDocument = sendSaslContinue(conversationId, response, connection, operationContext);
-                    operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
                 }
                 if (!saslClient.isComplete()) {
                     saslClient.evaluateChallenge((responseDocument.getBinary("payload")).getData());
@@ -164,9 +161,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                     if (result.getBoolean("done").getValue()) {
                         verifySaslClientComplete(saslClient, result, errHandlingCallback);
                     } else {
-                        OperationContext saslContinueOperationContext =
-                                operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
-                        new Continuator(saslClient, result, connection, saslContinueOperationContext, errHandlingCallback).start();
+                        new Continuator(saslClient, result, connection, operationContext, errHandlingCallback).start();
                     }
                 });
             } else if (response.getBoolean("done").getValue()) {
@@ -351,7 +346,7 @@ abstract class SaslAuthenticator extends Authenticator implements SpeculativeAut
                     try {
                         sendSaslContinueAsync(saslStartDocument.getInt32("conversationId"),
                                 saslClient.evaluateChallenge((result.getBinary("payload")).getData()), connection,
-                                operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout),
+                                operationContext,
                                 Continuator.this);
                     } catch (SaslException e) {
                         throw wrapException(e);

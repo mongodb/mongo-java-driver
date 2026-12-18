@@ -76,13 +76,13 @@ public class GridFSDownloadPublisherImpl implements GridFSDownloadPublisher {
 
     @Override
     public void subscribe(final Subscriber<? super ByteBuffer> subscriber) {
-        Flux.defer(() -> Mono.from(gridFSFileMono.get())
+        Mono.from(gridFSFileMono.get())
                  .doOnSuccess(gridFSFile -> {
                      if (gridFSFile == null) {
                          throw new MongoGridFSException("File not found");
                      }
                      fileInfo = gridFSFile;
-                 }).flatMapMany((Function<GridFSFile, Flux<ByteBuffer>>) this::getChunkPublisher)).subscribe(subscriber);
+                 }).flatMapMany((Function<GridFSFile, Flux<ByteBuffer>>) this::getChunkPublisher).subscribe(subscriber);
     }
 
     private Flux<ByteBuffer> getChunkPublisher(final GridFSFile gridFSFile) {

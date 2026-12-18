@@ -219,12 +219,6 @@ public class BaseClientSessionImpl implements ClientSession {
         this.timeoutContext = timeoutContext;
     }
 
-    protected void resetTimeout() {
-        if (timeoutContext != null) {
-            timeoutContext = timeoutContext.withNewlyStartedTimeout();
-        }
-    }
-
     protected TimeoutSettings getTimeoutSettings(final TransactionOptions transactionOptions, final TimeoutSettings timeoutSettings) {
         return timeoutSettings
                 .withMaxCommitMS(transactionOptions.getMaxCommitTime(MILLISECONDS));

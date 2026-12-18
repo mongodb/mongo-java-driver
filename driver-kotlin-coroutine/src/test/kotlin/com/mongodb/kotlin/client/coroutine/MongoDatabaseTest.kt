@@ -56,13 +56,6 @@ class MongoDatabaseTest {
         val kMongoDatabaseFunctions =
             MongoDatabase::class
                 .declaredFunctions
-                .map {
-                    if (it.name == "timeout") {
-                        "getTimeout"
-                    } else {
-                        it.name
-                    }
-                }
                 .toSet() +
                 MongoDatabase::class
                     .declaredMemberProperties

@@ -24,23 +24,17 @@ import com.mongodb.session.ClientSession;
 import java.util.Objects;
 import java.util.function.LongConsumer;
 
-import static com.mongodb.assertions.Assertions.isTrue;
 import static com.mongodb.internal.VisibleForTesting.AccessModifier.PRIVATE;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 /**
  * Timeout Context.
- *
- * <p>The context for handling timeouts in relation to the Client Side Operation Timeout specification.</p>
  */
 public class TimeoutContext {
     public static final String DEFAULT_TIMEOUT_MESSAGE = "Operation exceeded the timeout limit.";
-    private static final int NO_ROUND_TRIP_TIME_MS = 0;
     private final TimeoutSettings timeoutSettings;
     @Nullable
     private final MaxTimeSupplier maxTimeSupplier;
-    private final boolean isMaintenanceContext;
-    private final long minRoundTripTimeMS;
 
     public static TimeoutContext createTimeoutContext(final ClientSession session, final TimeoutSettings timeoutSettings) {
         TimeoutContext sessionTimeoutContext = session.getTimeoutContext();
@@ -63,38 +57,16 @@ public class TimeoutContext {
     }
 
     public TimeoutContext(final TimeoutSettings timeoutSettings) {
-        this(false, timeoutSettings);
-    }
-
-    private TimeoutContext(final boolean isMaintenanceContext,
-                           final TimeoutSettings timeoutSettings) {
-        this(isMaintenanceContext,
-                NO_ROUND_TRIP_TIME_MS,
+        this(
                 timeoutSettings,
                 null
         );
     }
 
-    private TimeoutContext(final boolean isMaintenanceContext,
-                           final long minRoundTripTimeMS,
-                           final TimeoutSettings timeoutSettings,
+    private TimeoutContext(final TimeoutSettings timeoutSettings,
                            @Nullable final MaxTimeSupplier maxTimeSupplier) {
-        this.isMaintenanceContext = isMaintenanceContext;
         this.timeoutSettings = timeoutSettings;
-        this.minRoundTripTimeMS = minRoundTripTimeMS;
         this.maxTimeSupplier = maxTimeSupplier;
-    }
-
-    /**
-     * Returns the remaining {@code timeoutMS} if set or the {@code alternativeTimeoutMS}.
-     * zero means infinite timeout.
-     *
-     * @param alternativeTimeoutMS the alternative timeout.
-     * @return timeout to use.
-     */
-    @VisibleForTesting(otherwise = PRIVATE)
-    public long timeoutOrAlternative(final long alternativeTimeoutMS) {
-            return alternativeTimeoutMS;
     }
 
     public TimeoutSettings getTimeoutSettings() {
@@ -108,23 +80,19 @@ public class TimeoutContext {
     @VisibleForTesting(otherwise = PRIVATE)
     public long getMaxCommitTimeMS() {
         Long maxCommitTimeMS = timeoutSettings.getMaxCommitTimeMS();
-        return timeoutOrAlternative(maxCommitTimeMS != null ? maxCommitTimeMS : 0);
+        return maxCommitTimeMS != null ? maxCommitTimeMS : 0;
     }
 
     public long getReadTimeoutMS() {
-        return timeoutOrAlternative(timeoutSettings.getReadTimeoutMS());
+        return timeoutSettings.getReadTimeoutMS();
     }
 
     public long getWriteTimeoutMS() {
-        return timeoutOrAlternative(0);
+        return 0;
     }
 
     public int getConnectTimeoutMs() {
         final long connectTimeoutMS = getTimeoutSettings().getConnectTimeoutMS();
-        if (isMaintenanceContext) {
-            return (int) connectTimeoutMS;
-        }
-
         return Math.toIntExact(connectTimeoutMS);
     }
 
@@ -135,8 +103,6 @@ public class TimeoutContext {
      */
     public TimeoutContext withMaxTimeAsMaxAwaitTimeOverride() {
         return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
                 timeoutSettings,
                 timeoutSettings::getMaxAwaitTimeMS);
     }
@@ -151,8 +117,6 @@ public class TimeoutContext {
      */
     public TimeoutContext withMaxTimeOverride(final long maxTimeMS) {
         return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
                 timeoutSettings,
                 () -> maxTimeMS);
     }
@@ -163,8 +127,6 @@ public class TimeoutContext {
      */
     public TimeoutContext withDefaultMaxTime() {
         return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
                 timeoutSettings,
                 null);
     }
@@ -175,8 +137,6 @@ public class TimeoutContext {
      */
     public TimeoutContext withDisabledMaxTime() {
         return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
                 timeoutSettings,
                 () -> 0);
     }
@@ -187,57 +147,10 @@ public class TimeoutContext {
      */
     public TimeoutContext withMaxTimeAsMaxCommitTime() {
         return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
                 timeoutSettings,
                 () -> getMaxCommitTimeMS());
     }
 
-
-    /**
-     * Creates {@link TimeoutContext} with the recent min round trip time.
-     *
-     * @param minRoundTripTimeMS the min round trip time
-     * @return this
-     */
-    public TimeoutContext withMinRoundTripTime(final long minRoundTripTimeMS) {
-        return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
-                timeoutSettings,
-                maxTimeSupplier);
-    }
-
-    /**
-     * Resets the timeout if this timeout context is being used by pool maintenance
-     */
-    public TimeoutContext withNewlyStartedMaintenanceTimeout() {
-        if (!isMaintenanceContext) {
-            return this;
-        }
-
-        return new TimeoutContext(
-                true,
-                minRoundTripTimeMS,
-                timeoutSettings,
-                maxTimeSupplier);
-    }
-
-    public TimeoutContext withMinRoundTripTimeMS(final long minRoundTripTimeMS) {
-        isTrue("'minRoundTripTimeMS' must be a positive number", minRoundTripTimeMS >= 0);
-        return new TimeoutContext(isMaintenanceContext,
-                minRoundTripTimeMS,
-                timeoutSettings,
-                maxTimeSupplier);
-    }
-
-    public TimeoutContext withNewlyStartedTimeout() {
-        return new TimeoutContext(
-                isMaintenanceContext,
-                minRoundTripTimeMS,
-                timeoutSettings,
-                maxTimeSupplier);
-    }
 
     public TimeoutContext withAdditionalReadTimeout(final int additionalReadTimeout) {
         // Check existing read timeout is infinite
@@ -252,9 +165,7 @@ public class TimeoutContext {
     @Override
     public String toString() {
         return "TimeoutContext{"
-                + "isMaintenanceContext=" + isMaintenanceContext
                 + ", timeoutSettings=" + timeoutSettings
-                + ", minRoundTripTimeMS=" + minRoundTripTimeMS
                 + '}';
     }
 
@@ -267,14 +178,12 @@ public class TimeoutContext {
             return false;
         }
         final TimeoutContext that = (TimeoutContext) o;
-        return isMaintenanceContext == that.isMaintenanceContext
-                && minRoundTripTimeMS == that.minRoundTripTimeMS
-                && Objects.equals(timeoutSettings, that.timeoutSettings);
+        return Objects.equals(timeoutSettings, that.timeoutSettings);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(isMaintenanceContext, timeoutSettings, minRoundTripTimeMS);
+        return Objects.hash(timeoutSettings);
     }
 
     /**

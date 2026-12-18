@@ -24,8 +24,7 @@ import com.mongodb.internal.connection.NoOpSessionContext;
 import com.mongodb.internal.connection.OperationContext;
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Duration;
@@ -54,11 +53,11 @@ class AsyncCommandBatchCursorTest {
                 null));
     }
 
-    @ParameterizedTest(name = "closeShouldResetTimeoutContextToDefaultMaxTime with maxTimeMS={0}")
+    @Test
     @SuppressWarnings("try")
-    @ValueSource(ints = {10, 0})
-    void closeShouldResetTimeoutContextToDefaultMaxTime(final int maxTimeMS) {
+    void closeShouldResetTimeoutContextToDefaultMaxTime() {
         //given
+        int maxTimeMS = 10;
         try (AsyncCommandBatchCursor<Document> commandBatchCursor = createBatchCursor(maxTimeMS)) {
 
             //when

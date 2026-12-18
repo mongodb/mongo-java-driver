@@ -41,7 +41,6 @@ import com.mongodb.connection.ServerId;
 import com.mongodb.connection.ServerType;
 import com.mongodb.event.CommandListener;
 import com.mongodb.internal.ResourceUtil;
-import com.mongodb.internal.TimeoutContext;
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.async.AsyncSupplier;
 import com.mongodb.internal.async.SingleResultCallback;
@@ -226,7 +225,6 @@ public class InternalStreamConnection implements InternalConnection {
             InternalConnectionInitializationDescription initializationDescription = connectionInitializer.startHandshake(this, operationContext);
             beforeHandshake = false;
 
-            operationContext = operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout);
             initAfterHandshakeStart(initializationDescription);
 
             initializationDescription = connectionInitializer.finishHandshake(this, initializationDescription, operationContext);
@@ -262,7 +260,7 @@ public class InternalStreamConnection implements InternalConnection {
                                         initAfterHandshakeStart(initialResult);
                                         finishHandshakeAsync(
                                                 initialResult,
-                                                operationContext.withOverride(TimeoutContext::withNewlyStartedMaintenanceTimeout),
+                                                operationContext,
                                                 callback);
                                     }
                             });

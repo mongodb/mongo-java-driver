@@ -99,7 +99,7 @@ final class SyncOperationHelper {
                                           final CallableWithSource<T> callable) {
         ConnectionSource source = binding.getReadConnectionSource(operationContext);
         try {
-            return callable.call(source, operationContext.withMinRoundTripTime(source.getServerDescription()));
+            return callable.call(source, operationContext);
         } finally {
             source.release();
         }
@@ -133,11 +133,11 @@ final class SyncOperationHelper {
                 source -> withSuppliedResource(
                         source::getConnection,
                         wrapConnectionSourceException,
-                        operationContext.withMinRoundTripTime(source.getServerDescription()),
+                        operationContext,
                         connection -> function.apply(
                                 source,
                                 connection,
-                                operationContext.withMinRoundTripTime(source.getServerDescription())))
+                                operationContext))
         );
     }
 

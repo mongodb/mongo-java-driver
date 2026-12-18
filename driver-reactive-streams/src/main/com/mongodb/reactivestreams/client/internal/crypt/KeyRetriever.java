@@ -29,7 +29,6 @@ import java.util.List;
 import static com.mongodb.assertions.Assertions.notNull;
 
 class KeyRetriever {
-    private static final String TIMEOUT_ERROR_MESSAGE = "Key retrieval exceeded the timeout limit.";
     private final MongoClient client;
     private final MongoNamespace namespace;
 
@@ -39,13 +38,10 @@ class KeyRetriever {
     }
 
     public Mono<List<BsonDocument>> find(final BsonDocument keyFilter) {
-        return Flux.defer(() -> {
-            MongoCollection<BsonDocument> collection = client.getDatabase(namespace.getDatabaseName())
-                    .getCollection(namespace.getCollectionName(), BsonDocument.class);
-
-            return collection
-                    .withReadConcern(ReadConcern.MAJORITY)
-                    .find(keyFilter);
-        }).collectList();
+        MongoCollection<BsonDocument> collection = client.getDatabase(namespace.getDatabaseName())
+                .getCollection(namespace.getCollectionName(), BsonDocument.class);
+        return Flux.defer(() -> collection
+                .withReadConcern(ReadConcern.MAJORITY)
+                .find(keyFilter)).collectList();
     }
 }

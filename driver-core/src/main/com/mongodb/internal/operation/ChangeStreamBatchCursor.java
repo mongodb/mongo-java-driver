@@ -207,9 +207,8 @@ final class ChangeStreamBatchCursor<T> implements AggregateResponseBatchCursor<T
     }
 
     <R> R resumeableOperation(final BiFunction<Cursor<RawBsonDocument>, OperationContext, R> function) {
-        OperationContext operationContextWithNewlyStartedTimeout = initialOperationContext.withNewlyStartedTimeout();
         try {
-            R result = execute(function, operationContextWithNewlyStartedTimeout);
+            R result = execute(function, initialOperationContext);
             return result;
         } catch (Throwable exception) {
             throw exception;
@@ -218,20 +217,14 @@ final class ChangeStreamBatchCursor<T> implements AggregateResponseBatchCursor<T
 
     private <R> R execute(final BiFunction<Cursor<RawBsonDocument>, OperationContext, R> function,
                           final OperationContext operationContext) {
-        boolean shouldBeResumed = false;
-        while (true) {
-            if (shouldBeResumed) {
-                resumeChangeStream(operationContext);
+        try {
+            return function.apply(wrapped, operationContext);
+        } catch (Throwable t) {
+            rethrowIfError(t);
+            if (!isResumableError(t, maxWireVersion)) {
+                throw MongoException.fromThrowableNonNull(t);
             }
-            try {
-                return function.apply(wrapped, operationContext);
-            } catch (Throwable t) {
-                rethrowIfError(t);
-                if (!isResumableError(t, maxWireVersion)) {
-                    throw MongoException.fromThrowableNonNull(t);
-                }
-                shouldBeResumed = true;
-            }
+        }
         while (true) {
             try {
                 return function.apply(wrapped, operationContext);

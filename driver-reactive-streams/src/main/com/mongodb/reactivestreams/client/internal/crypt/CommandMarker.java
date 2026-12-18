@@ -102,7 +102,7 @@ class CommandMarker implements Closeable {
                 .withReadConcern(ReadConcern.DEFAULT)
                 .withReadPreference(ReadPreference.primary());
 
-        return Mono.defer(() -> Mono.just(mongoDatabase))
+        return Mono.just(mongoDatabase)
                 .flatMap(database -> Mono.from(database.runCommand(command, RawBsonDocument.class)));
     }
 
