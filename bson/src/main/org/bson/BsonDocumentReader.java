@@ -249,6 +249,7 @@ public class BsonDocumentReader extends AbstractBsonReader {
     protected class Mark extends AbstractBsonReader.Mark {
         private final BsonValue currentValue;
         private final Context context;
+        private final List<Integer> positions;
 
         /**
          * Construct an instance.
@@ -257,6 +258,7 @@ public class BsonDocumentReader extends AbstractBsonReader {
             currentValue = BsonDocumentReader.this.currentValue;
             context = BsonDocumentReader.this.getContext();
             context.mark();
+            positions = context.getPositions();
         }
 
         @Override
@@ -264,7 +266,7 @@ public class BsonDocumentReader extends AbstractBsonReader {
             super.reset();
             BsonDocumentReader.this.currentValue = currentValue;
             BsonDocumentReader.this.setContext(context);
-            context.reset();
+            context.reset(positions);
         }
     }
 
@@ -289,11 +291,17 @@ public class BsonDocumentReader extends AbstractBsonReader {
         }
 
         /**
+         * Gets the position to reset to. Once marked, the iterator keeps every value it returns, so that the position stays valid.
+         */
+        protected int getPosition() {
+            return curIndex;
+        }
+
+        /**
          *
          */
-        protected void reset() {
-            curIndex = 0;
-            marking = false;
+        protected void reset(final int position) {
+            curIndex = position;
         }
 
 
@@ -308,11 +316,7 @@ public class BsonDocumentReader extends AbstractBsonReader {
             //TODO: check closed
             if (curIndex < markIterator.size()) {
                 value = markIterator.get(curIndex);
-                if (marking) {
-                    curIndex++;
-                } else {
-                    markIterator.remove(0);
-                }
+                curIndex++;
             } else {
                 value = baseIterator.next();
                 if (marking) {
@@ -395,15 +399,31 @@ public class BsonDocumentReader extends AbstractBsonReader {
          * Reset the context.
          */
         protected void reset() {
-            if (documentIterator != null) {
-                documentIterator.reset();
-            } else {
-                arrayIterator.reset();
-            }
+            getIterator().reset(0);
 
             if (getParentContext() != null) {
                 ((Context) getParentContext()).reset();
             }
+        }
+
+        private List<Integer> getPositions() {
+            List<Integer> positions = new ArrayList<>();
+            for (Context context = this; context != null; context = (Context) context.getParentContext()) {
+                positions.add(context.getIterator().getPosition());
+            }
+            return positions;
+        }
+
+        private void reset(final List<Integer> positions) {
+            Context context = this;
+            for (int position : positions) {
+                context.getIterator().reset(position);
+                context = (Context) context.getParentContext();
+            }
+        }
+
+        private BsonDocumentMarkableIterator<?> getIterator() {
+            return documentIterator != null ? documentIterator : arrayIterator;
         }
 
         /**
