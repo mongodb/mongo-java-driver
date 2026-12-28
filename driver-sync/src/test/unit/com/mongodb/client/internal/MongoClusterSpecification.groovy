@@ -28,6 +28,8 @@ import com.mongodb.internal.TimeoutSettings
 import com.mongodb.internal.client.model.changestream.ChangeStreamLevel
 import com.mongodb.internal.connection.Cluster
 import com.mongodb.internal.session.ServerSessionPool
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry
+import com.mongodb.internal.telemetry.TelemetryStore
 import com.mongodb.internal.observability.micrometer.TracingManager
 import com.mongodb.internal.thread.AsyncClientExecutor
 import org.bson.BsonDocument
@@ -35,6 +37,7 @@ import org.bson.Document
 import org.bson.codecs.UuidCodec
 import org.bson.codecs.ValueCodecProvider
 import org.bson.codecs.configuration.CodecRegistry
+import spock.lang.Shared
 import spock.lang.Specification
 
 import java.util.concurrent.TimeUnit
@@ -54,7 +57,7 @@ class MongoClusterSpecification extends Specification {
     private static final MongoClientSettings CLIENT_SETTINGS = MongoClientSettings.builder().build()
     private static final TimeoutSettings TIMEOUT_SETTINGS = TimeoutSettings.create(CLIENT_SETTINGS)
     private final Cluster cluster = Stub(Cluster)
-    private final MongoClient originator =  Stub(MongoClient)
+    @Shared private final MongoClient originator =  Stub(MongoClient)
     private final ServerSessionPool serverSessionPool = Stub(ServerSessionPool)
     private final OperationExecutor operationExecutor = Stub(OperationExecutor)
 
@@ -79,7 +82,7 @@ class MongoClusterSpecification extends Specification {
         where:
         expectedDatabase << new MongoDatabaseImpl('name', CODEC_REGISTRY, secondary(),
                 WriteConcern.MAJORITY, true, true, null, ReadConcern.MAJORITY, UNSPECIFIED, null,
-                TIMEOUT_SETTINGS, new TestOperationExecutor([]))
+                TIMEOUT_SETTINGS, new TestOperationExecutor([]), originator)
     }
 
     def 'should behave correctly when using withCodecRegistry'() {
@@ -90,9 +93,10 @@ class MongoClusterSpecification extends Specification {
         def mongoCluster = createMongoCluster().withCodecRegistry(newCodecRegistry)
 
         then:
+        // The rewrap applies the uuid wrap and the telemetry wrap. The store of the cluster stays.
         (mongoCluster.getCodecRegistry().get(UUID) as UuidCodec).getUuidRepresentation() == UNSPECIFIED
-        expect mongoCluster, isTheSameAs(createMongoCluster(
-                MongoClientSettings.builder(CLIENT_SETTINGS).codecRegistry(newCodecRegistry).build()))
+        mongoCluster.getCodecRegistry() instanceof TelemetryCodecRegistry
+        TelemetryCodecRegistry.storeOf(mongoCluster.getCodecRegistry()) == TelemetryStore.NONE
     }
 
     def 'should behave correctly when using withReadPreference'() {
@@ -258,7 +262,7 @@ class MongoClusterSpecification extends Specification {
     }
 
     MongoClusterImpl createMongoCluster(final MongoClientSettings settings, final OperationExecutor operationExecutor) {
-        new MongoClusterImpl(null, cluster, settings.codecRegistry, null, null,
+        new MongoClusterImpl(null, cluster, settings.codecRegistry, TelemetryStore.NONE, null, null,
                 originator, operationExecutor, settings.readConcern, settings.readPreference,
                 settings.retryReads, settings.retryWrites, null,
                 settings.enableOverloadRetargeting, null, serverSessionPool, TimeoutSettings.create(settings), settings.uuidRepresentation,

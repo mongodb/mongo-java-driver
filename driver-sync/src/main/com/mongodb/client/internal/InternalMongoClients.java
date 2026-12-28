@@ -22,6 +22,7 @@ import com.mongodb.client.MongoClient;
 import com.mongodb.internal.connection.Cluster;
 import com.mongodb.internal.InternalMongoClientSettings;
 import com.mongodb.internal.connection.StreamFactoryFactory;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
 
@@ -77,14 +78,17 @@ public final class InternalMongoClients {
                 getInetAddressResolver(settings));
 
         AsyncClientExecutor clientExecutor = AsyncClientExecutor.NO_OP;
+        // One store per client. The cluster metadata and the client share it.
+        TelemetryStore telemetryStore = TelemetryStore.create();
         Cluster cluster = Clusters.createCluster(
                 settings,
                 driverInfo,
                 syncStreamFactoryFactory,
                 clientExecutor,
-                internalSettings);
+                internalSettings,
+                telemetryStore);
 
-        return new MongoClientImpl(cluster, driverInfo, settings, syncStreamFactoryFactory, clientExecutor);
+        return new MongoClientImpl(cluster, driverInfo, settings, syncStreamFactoryFactory, clientExecutor, null, telemetryStore);
     }
 }
 

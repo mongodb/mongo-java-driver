@@ -28,6 +28,9 @@
 
     <suppress checks="MethodLength" files="QuickTour"/>
     <suppress checks="Regexp" files="Tour"/>
+    <!-- The telemetry demos print their findings to the console -->
+    <suppress checks="Regexp" files="InstrumentationPocDemo"/>
+    <suppress checks="Regexp" files="MongoCollectionImplUsageCountersTest"/>
 
     <suppress checks="FileLength" files="UnifiedCrudHelper"/>
     <suppress checks="MethodLength" files="PojoRoundTripTest"/>

@@ -137,9 +137,16 @@ public class SyncMongoCluster implements MongoCluster {
     }
 
     private final com.mongodb.reactivestreams.client.MongoCluster wrapped;
+    private final com.mongodb.client.MongoClient client;
 
     public SyncMongoCluster(final com.mongodb.reactivestreams.client.MongoCluster wrapped) {
+        this(wrapped, null);
+    }
+
+    public SyncMongoCluster(final com.mongodb.reactivestreams.client.MongoCluster wrapped,
+            final com.mongodb.client.MongoClient client) {
         this.wrapped = wrapped;
+        this.client = client;
     }
 
     public com.mongodb.reactivestreams.client.MongoCluster getWrapped() {
@@ -173,32 +180,32 @@ public class SyncMongoCluster implements MongoCluster {
 
     @Override
     public MongoCluster withCodecRegistry(final CodecRegistry codecRegistry) {
-        return new SyncMongoCluster(wrapped.withCodecRegistry(codecRegistry));
+        return new SyncMongoCluster(wrapped.withCodecRegistry(codecRegistry), client);
     }
 
     @Override
     public MongoCluster withReadPreference(final ReadPreference readPreference) {
-        return new SyncMongoCluster(wrapped.withReadPreference(readPreference));
+        return new SyncMongoCluster(wrapped.withReadPreference(readPreference), client);
     }
 
     @Override
     public MongoCluster withWriteConcern(final WriteConcern writeConcern) {
-        return new SyncMongoCluster(wrapped.withWriteConcern(writeConcern));
+        return new SyncMongoCluster(wrapped.withWriteConcern(writeConcern), client);
     }
 
     @Override
     public MongoCluster withReadConcern(final ReadConcern readConcern) {
-        return new SyncMongoCluster(wrapped.withReadConcern(readConcern));
+        return new SyncMongoCluster(wrapped.withReadConcern(readConcern), client);
     }
 
     @Override
     public MongoCluster withTimeout(final long timeout, final TimeUnit timeUnit) {
-        return new SyncMongoCluster(wrapped.withTimeout(timeout, timeUnit));
+        return new SyncMongoCluster(wrapped.withTimeout(timeout, timeUnit), client);
     }
 
     @Override
     public MongoDatabase getDatabase(final String databaseName) {
-        return new SyncMongoDatabase(wrapped.getDatabase(databaseName));
+        return new SyncMongoDatabase(wrapped.getDatabase(databaseName), client);
     }
 
     @Override

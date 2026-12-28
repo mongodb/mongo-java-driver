@@ -255,6 +255,11 @@ public final class MqlValues {
         return new MqlExpression<>((cr) -> new AstPlaceholder(new BsonArray(result)));
     }
 
+    // The count of an MQL operand of a factory. A null operand adds 0, and the factory rejects it at render.
+    private static int written(final MqlValue value) {
+        return value == null ? 0 : ((MqlExpression<?>) value).written();
+    }
+
     private static BsonValue wrapString(final String s) {
         BsonString bson = new BsonString(s);
         if (s.contains("$")) {
@@ -273,7 +278,7 @@ public final class MqlValues {
      * @return a reference to the current value
      */
     public static MqlDocument current() {
-        return new MqlExpression<>((cr) -> new AstPlaceholder(new BsonString("$$CURRENT")))
+        return new MqlExpression<>((cr) -> new AstPlaceholder(new BsonString("$$CURRENT")), 1)
                 .assertImplementsAllExpressions();
     }
 
@@ -294,7 +299,7 @@ public final class MqlValues {
      * @param <R> the type of the map's values.
      */
     public static <R extends MqlValue> MqlMap<@MqlUnchecked(TYPE_ARGUMENT) R> currentAsMap() {
-        return new MqlExpression<>((cr) -> new AstPlaceholder(new BsonString("$$CURRENT")))
+        return new MqlExpression<>((cr) -> new AstPlaceholder(new BsonString("$$CURRENT")), 1)
                 .assertImplementsAllExpressions();
     }
 
@@ -309,6 +314,10 @@ public final class MqlValues {
     @SafeVarargs  // nothing is stored in the array
     public static <T extends MqlValue> MqlArray<T> ofArray(final T... array) {
         Assertions.notNull("array", array);
+        int calls = 0;
+        for (T v : array) {
+            calls += written(v);
+        }
         return new MqlExpression<>((cr) -> {
             BsonArray bsonArray = new BsonArray();
             for (T v : array) {
@@ -316,7 +325,7 @@ public final class MqlValues {
                 bsonArray.add(((MqlExpression<?>) v).toBsonValue(cr));
             }
             return new AstPlaceholder(bsonArray);
-        });
+        }, calls);
     }
 
     /**
@@ -335,7 +344,7 @@ public final class MqlValues {
             document.put("k", toBsonValue(cr, k));
             document.put("v", toBsonValue(cr, v));
             return new AstPlaceholder(document);
-        });
+        }, written(k) + written(v));
     }
 
     /**

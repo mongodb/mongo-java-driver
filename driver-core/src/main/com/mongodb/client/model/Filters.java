@@ -21,6 +21,9 @@ import com.mongodb.client.model.geojson.Point;
 import com.mongodb.client.model.search.SearchCollector;
 import com.mongodb.client.model.search.SearchOperator;
 import com.mongodb.client.model.search.SearchOptions;
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
 import org.bson.BsonArray;
 import org.bson.BsonBoolean;
@@ -33,6 +36,7 @@ import org.bson.BsonRegularExpression;
 import org.bson.BsonString;
 import org.bson.BsonType;
 import org.bson.BsonValue;
+import org.bson.Document;
 import org.bson.codecs.configuration.CodecRegistry;
 import org.bson.conversions.Bson;
 
@@ -462,7 +466,14 @@ public final class Filters {
      */
     public static Bson where(final String javaScriptExpression) {
         notNull("javaScriptExpression", javaScriptExpression);
-        return new BsonDocument("$where", new BsonString(javaScriptExpression));
+        // The wrapper implements Bson directly, never BsonDocument. The combinator child check never fires for it.
+        return new Bson() {
+            @Override
+            public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
+                return new BsonDocument("$where", new BsonString(javaScriptExpression));
+            }
+        };
     }
 
     /**
@@ -520,6 +531,8 @@ public final class Filters {
         return new Bson() {
             @Override
             public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
+                countRawChild(filter, TelemetryCodecRegistry.storeOf(codecRegistry));
                 return new BsonDocument(fieldName, new BsonDocument("$elemMatch", filter.toBsonDocument(documentClass, codecRegistry)));
             }
         };
@@ -866,7 +879,14 @@ public final class Filters {
      * @since 4.2
      */
     public static Bson empty() {
-        return new BsonDocument();
+        // The wrapper implements Bson directly, never BsonDocument. The combinator child check never fires for it.
+        return new Bson() {
+            @Override
+            public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+                TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
+                return new BsonDocument();
+            }
+        };
     }
 
 
@@ -880,6 +900,17 @@ public final class Filters {
             nearFilter.append("$minDistance", new BsonDouble(minDistance));
         }
         return new BsonDocument(fieldName, nearFilter);
+    }
+
+    /**
+     * Counts one raw child of a combinator node before the child renders. A raw child is a {@code Document} or a {@code BsonDocument}.
+     * The check is one instanceof pair. The method does not walk the document. A raw root never enters a {@code Filters} class, so the
+     * counter sees raw nodes inside builder-wrapped trees only. The count lands on the store of the render, never on a global store.
+     */
+    private static void countRawChild(final Bson child, final TelemetryStore store) {
+        if (child instanceof Document || child instanceof BsonDocument) {
+            store.increment(ApiCounter.QUERY_RAW);
+        }
     }
 
     private static String operatorFilterToString(final String fieldName, final String operator, final Object value) {
@@ -901,6 +932,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             return new BsonDocument(fieldName, value);
         }
 
@@ -947,6 +979,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
 
             writer.writeStartDocument();
@@ -1003,8 +1036,10 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonArray clauses = new BsonArray();
             for (Bson filter : filters) {
+                countRawChild(filter, TelemetryCodecRegistry.storeOf(codecRegistry));
                 clauses.add(filter.toBsonDocument(documentClass, codecRegistry));
             }
 
@@ -1062,10 +1097,12 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonDocument orRenderable = new BsonDocument();
 
             BsonArray filtersArray = new BsonArray();
             for (Bson filter : filters) {
+                countRawChild(filter, TelemetryCodecRegistry.storeOf(codecRegistry));
                 filtersArray.add(filter.toBsonDocument(documentClass, codecRegistry));
             }
 
@@ -1119,6 +1156,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
 
             writer.writeStartDocument();
@@ -1183,6 +1221,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
 
             writer.writeStartDocument();
@@ -1237,6 +1276,8 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
+            countRawChild(filter, TelemetryCodecRegistry.storeOf(codecRegistry));
             BsonDocument filterDocument = filter.toBsonDocument(documentClass, codecRegistry);
             if (filterDocument.size() == 1) {
                 Map.Entry<String, BsonValue> entry = filterDocument.entrySet().iterator().next();
@@ -1323,6 +1364,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonDocumentWriter writer = new BsonDocumentWriter(new BsonDocument());
             writer.writeStartDocument();
             writer.writeName(fieldName);
@@ -1403,6 +1445,7 @@ public final class Filters {
 
         @Override
         public <TDocument> BsonDocument toBsonDocument(final Class<TDocument> documentClass, final CodecRegistry codecRegistry) {
+            TelemetryCodecRegistry.storeOf(codecRegistry).increment(ApiCounter.QUERY_BUILDERS);
             BsonDocument searchDocument = new BsonDocument("$search", new BsonString(search));
 
             String language = textSearchOptions.getLanguage();

@@ -16,6 +16,9 @@
 
 package com.mongodb.client.model.mql;
 
+import com.mongodb.internal.telemetry.ApiCounter;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import org.bson.BsonReader;
 import org.bson.BsonValue;
 import org.bson.BsonWriter;
@@ -40,6 +43,10 @@ final class MqlExpressionCodec implements Codec<MqlExpression> {
     @Override
     @SuppressWarnings({"unchecked"})
     public void encode(final BsonWriter writer, final MqlExpression value, final EncoderContext encoderContext) {
+        // The codec runs once per root expression. The nested nodes render through toBsonValue and never reach the codec.
+        TelemetryStore store = TelemetryCodecRegistry.storeOf(codecRegistry);
+        store.add(ApiCounter.QUERY_BUILDERS, value.written());
+        store.add(ApiCounter.MQL_BUILDERS, value.written());
         BsonValue bsonValue = value.toBsonValue(codecRegistry);
         Codec codec = codecRegistry.get(bsonValue.getClass());
         codec.encode(writer, bsonValue, encoderContext);

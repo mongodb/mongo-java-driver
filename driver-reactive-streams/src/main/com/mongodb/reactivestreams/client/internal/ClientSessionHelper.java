@@ -66,6 +66,7 @@ public class ClientSessionHelper {
                                             .readPreference(mongoClient.getSettings().getReadPreference())
                                             .build()))
                     .build();
-            return new ClientSessionPublisherImpl(serverSessionPool, mongoClient, mergedOptions, executor, tracingManager);
+            return new ClientSessionPublisherImpl(serverSessionPool, mongoClient, mergedOptions, executor, tracingManager,
+                    mongoClient.getTelemetryStore());
     }
 }

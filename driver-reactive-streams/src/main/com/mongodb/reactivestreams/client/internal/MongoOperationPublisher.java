@@ -64,6 +64,7 @@ import com.mongodb.internal.operation.IndexHelper;
 import com.mongodb.internal.operation.Operations;
 import com.mongodb.internal.operation.ReadOperation;
 import com.mongodb.internal.operation.WriteOperation;
+import com.mongodb.internal.telemetry.TelemetryCodecRegistry;
 import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.ClientSession;
 import org.bson.BsonDocument;
@@ -87,7 +88,6 @@ import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.assertions.Assertions.isTrue;
 import static com.mongodb.assertions.Assertions.notNull;
 import static java.util.Collections.singletonList;
-import static org.bson.codecs.configuration.CodecRegistries.withUuidRepresentation;
 
 /**
  * <p>This class is not part of the public API and may be removed or changed at any time</p>
@@ -204,7 +204,8 @@ public final class MongoOperationPublisher<T> {
 
     MongoOperationPublisher<T> withCodecRegistry(final CodecRegistry codecRegistry) {
         return new MongoOperationPublisher<>(getNamespace(), getDocumentClass(),
-                withUuidRepresentation(notNull("codecRegistry", codecRegistry), uuidRepresentation),
+                TelemetryCodecRegistry.forClient(notNull("codecRegistry", codecRegistry), uuidRepresentation,
+                        TelemetryCodecRegistry.storeOf(getCodecRegistry())),
                 getReadPreference(), getReadConcern(), getWriteConcern(), getRetryWrites(), getRetryReads(),
                 maxAdaptiveRetriesSetting, uuidRepresentation, autoEncryptionSettings, getTimeoutSettings(), executor);
     }

@@ -36,6 +36,7 @@ import com.mongodb.internal.TimeoutSettings;
 import com.mongodb.internal.VisibleForTesting;
 import com.mongodb.internal.diagnostics.logging.Logger;
 import com.mongodb.internal.diagnostics.logging.Loggers;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
 import com.mongodb.spi.dns.DnsClient;
@@ -75,7 +76,7 @@ public final class DefaultClusterFactory {
                                  @Nullable final String applicationName,
                                  @Nullable final MongoDriverInformation mongoDriverInformation,
                                  final List<MongoCompressor> compressorList, @Nullable final ServerApi serverApi,
-                                 @Nullable final DnsClient dnsClient) {
+                                 @Nullable final DnsClient dnsClient, final TelemetryStore telemetryStore) {
 
         detectAndLogClusterEnvironment(originalClusterSettings);
 
@@ -113,7 +114,8 @@ public final class DefaultClusterFactory {
 
         ClientMetadata clientMetadata = new ClientMetadata(
                 applicationName,
-                mongoDriverInformation != null ? mongoDriverInformation : MongoDriverInformation.builder().build());
+                mongoDriverInformation != null ? mongoDriverInformation : MongoDriverInformation.builder().build(),
+                telemetryStore);
 
         if (clusterSettings.getMode() == ClusterConnectionMode.LOAD_BALANCED) {
             ClusterableServerFactory serverFactory = new LoadBalancedClusterableServerFactory(serverSettings,

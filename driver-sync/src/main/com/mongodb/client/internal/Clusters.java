@@ -24,6 +24,7 @@ import com.mongodb.internal.connection.DefaultClusterFactory;
 import com.mongodb.internal.InternalMongoClientSettings;
 import com.mongodb.internal.connection.StreamFactory;
 import com.mongodb.internal.connection.StreamFactoryFactory;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
 
@@ -50,7 +51,7 @@ public final class Clusters {
                                         final StreamFactoryFactory streamFactoryFactory,
                                         final AsyncClientExecutor clientExecutor) {
         return createCluster(settings, mongoDriverInformation, streamFactoryFactory, clientExecutor,
-                InternalMongoClientSettings.DEFAULT);
+                InternalMongoClientSettings.DEFAULT, TelemetryStore.NONE);
     }
 
     /**
@@ -67,7 +68,8 @@ public final class Clusters {
                                         @Nullable final MongoDriverInformation mongoDriverInformation,
                                         final StreamFactoryFactory streamFactoryFactory,
                                         final AsyncClientExecutor clientExecutor,
-                                        final InternalMongoClientSettings internalSettings) {
+                                        final InternalMongoClientSettings internalSettings,
+                                        final TelemetryStore telemetryStore) {
         assertNotNull(streamFactoryFactory);
         assertNotNull(settings);
         assertNotNull(internalSettings);
@@ -81,7 +83,7 @@ public final class Clusters {
                 TimeoutSettings.createHeartbeatSettings(settings), heartbeatStreamFactory, clientExecutor,
                 settings.getCredential(), settings.getLoggerSettings(), getCommandListener(settings.getCommandListeners()),
                 settings.getApplicationName(), mongoDriverInformation, settings.getCompressorList(), settings.getServerApi(),
-                settings.getDnsClient());
+                settings.getDnsClient(), telemetryStore);
     }
 
     private static StreamFactory getStreamFactory(

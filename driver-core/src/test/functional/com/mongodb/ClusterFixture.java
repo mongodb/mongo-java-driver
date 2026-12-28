@@ -49,6 +49,7 @@ import com.mongodb.internal.connection.AsynchronousSocketChannelStreamFactory;
 import com.mongodb.internal.connection.ClientMetadata;
 import com.mongodb.internal.connection.Cluster;
 import com.mongodb.internal.connection.DefaultClusterFactory;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.connection.DefaultInetAddressResolver;
 import com.mongodb.internal.InternalMongoClientSettings;
 import com.mongodb.internal.connection.InternalOperationContextFactory;
@@ -436,7 +437,8 @@ public final class ClusterFixture {
                 ServerSettings.builder().build(),
                 ConnectionPoolSettings.builder().maxSize(1).build(), InternalMongoClientSettings.DEFAULT,
                 TIMEOUT_SETTINGS.connectionOnly(), streamFactory, TIMEOUT_SETTINGS.connectionOnly(), streamFactory, AsyncClientExecutor.NO_OP, credential,
-                LoggerSettings.builder().build(), null, null, null, Collections.emptyList(), getServerApi(), null);
+                LoggerSettings.builder().build(), null, null, null, Collections.emptyList(), getServerApi(), null,
+                TelemetryStore.NONE);
     }
 
     private static Cluster createCluster(final ConnectionString connectionString, final StreamFactory streamFactory) {
@@ -450,7 +452,7 @@ public final class ClusterFixture {
                         getSslSettings(connectionString)), AsyncClientExecutor.NO_OP,
                 connectionString.getCredential(),
                 LoggerSettings.builder().build(), null, null, null,
-                connectionString.getCompressorList(), getServerApi(), null);
+                connectionString.getCompressorList(), getServerApi(), null, TelemetryStore.NONE);
     }
 
     public static StreamFactory getStreamFactory() {

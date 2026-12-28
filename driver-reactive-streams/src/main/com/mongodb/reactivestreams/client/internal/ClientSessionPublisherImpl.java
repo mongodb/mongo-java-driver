@@ -17,6 +17,7 @@
 package com.mongodb.reactivestreams.client.internal;
 
 import com.mongodb.ClientSessionOptions;
+import com.mongodb.FeatureHandle;
 import com.mongodb.MongoClientException;
 import com.mongodb.MongoException;
 import com.mongodb.MongoInternalException;
@@ -33,6 +34,7 @@ import com.mongodb.internal.operation.WriteConcernHelper;
 import com.mongodb.internal.operation.WriteOperation;
 import com.mongodb.internal.session.BaseClientSessionImpl;
 import com.mongodb.internal.session.ServerSessionPool;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.ClientSession;
 import org.reactivestreams.Publisher;
@@ -51,6 +53,8 @@ final class ClientSessionPublisherImpl extends BaseClientSessionImpl implements 
 
     private final OperationExecutor executor;
     private final TracingManager tracingManager;
+    // The handle of the client store. The session only marks it used. It registers nothing and appends nothing.
+    private final FeatureHandle coreTxnFeature;
     @Nullable
     private final Integer maxAdaptiveRetriesSetting;
     private TransactionState transactionState = TransactionState.NONE;
@@ -62,11 +66,13 @@ final class ClientSessionPublisherImpl extends BaseClientSessionImpl implements 
 
 
     ClientSessionPublisherImpl(final ServerSessionPool serverSessionPool, final MongoClientImpl mongoClient,
-            final ClientSessionOptions options, final OperationExecutor executor, final TracingManager tracingManager) {
+            final ClientSessionOptions options, final OperationExecutor executor, final TracingManager tracingManager,
+            final TelemetryStore telemetryStore) {
         super(serverSessionPool, mongoClient, options);
         this.executor = executor;
         this.tracingManager = tracingManager;
         maxAdaptiveRetriesSetting = mongoClient.getSettings().getMaxAdaptiveRetries();
+        this.coreTxnFeature = telemetryStore.coreTxnFeature();
     }
 
     @Override
@@ -114,6 +120,7 @@ final class ClientSessionPublisherImpl extends BaseClientSessionImpl implements 
 
     @Override
     public void startTransaction(final TransactionOptions transactionOptions) {
+        coreTxnFeature.used();
         notNull("transactionOptions", transactionOptions);
 
         Boolean snapshot = getOptions().isSnapshot();

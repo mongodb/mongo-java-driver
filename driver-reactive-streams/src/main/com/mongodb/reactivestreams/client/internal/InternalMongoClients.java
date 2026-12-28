@@ -27,6 +27,7 @@ import com.mongodb.internal.connection.InternalConnectionPoolSettings;
 import com.mongodb.internal.InternalMongoClientSettings;
 import com.mongodb.internal.connection.StreamFactory;
 import com.mongodb.internal.connection.StreamFactoryFactory;
+import com.mongodb.internal.telemetry.TelemetryStore;
 import com.mongodb.internal.thread.AsyncClientExecutor;
 import com.mongodb.lang.Nullable;
 import com.mongodb.reactivestreams.client.MongoClient;
@@ -88,9 +89,12 @@ public final class InternalMongoClients {
         InternalMongoClientSettings reactiveInternalSettings = InternalMongoClientSettings.builder(internalSettings)
                 .internalConnectionPoolSettings(InternalConnectionPoolSettings.builder().prestartAsyncWorkManager(true).build())
                 .build();
+        // One store per client. The cluster metadata and the client share it.
+        TelemetryStore telemetryStore = TelemetryStore.create();
         Cluster cluster = createCluster(settings, wrappedMongoDriverInformation, streamFactory, heartbeatStreamFactory, clientExecutor,
-                reactiveInternalSettings);
-        return new MongoClientImpl(cluster, wrappedMongoDriverInformation, settings, streamFactoryFactory, clientExecutor);
+                reactiveInternalSettings, telemetryStore);
+        return new MongoClientImpl(cluster, wrappedMongoDriverInformation, settings, streamFactoryFactory, clientExecutor, null,
+                telemetryStore);
     }
 
     private static Cluster createCluster(final MongoClientSettings settings,
@@ -98,14 +102,15 @@ public final class InternalMongoClients {
                                          final StreamFactory streamFactory,
                                          final StreamFactory heartbeatStreamFactory,
                                          final AsyncClientExecutor clientExecutor,
-                                         final InternalMongoClientSettings internalSettings) {
+                                         final InternalMongoClientSettings internalSettings,
+                                         final TelemetryStore telemetryStore) {
         notNull("settings", settings);
         return new DefaultClusterFactory().createCluster(settings.getClusterSettings(), settings.getServerSettings(),
                 settings.getConnectionPoolSettings(), internalSettings,
                 TimeoutSettings.create(settings), streamFactory, TimeoutSettings.createHeartbeatSettings(settings), heartbeatStreamFactory,
                 clientExecutor, settings.getCredential(), settings.getLoggerSettings(), getCommandListener(settings.getCommandListeners()),
                 settings.getApplicationName(), mongoDriverInformation, settings.getCompressorList(), settings.getServerApi(),
-                settings.getDnsClient());
+                settings.getDnsClient(), telemetryStore);
     }
 
     private static MongoDriverInformation wrapMongoDriverInformation(@Nullable final MongoDriverInformation mongoDriverInformation) {

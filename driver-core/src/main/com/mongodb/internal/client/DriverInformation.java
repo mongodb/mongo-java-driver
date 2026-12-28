@@ -15,9 +15,12 @@
  */
 package com.mongodb.internal.client;
 
+import com.mongodb.FeatureHandle;
 import com.mongodb.lang.Nullable;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class DriverInformation {
     @Nullable
@@ -26,6 +29,9 @@ public final class DriverInformation {
     private final String driverVersion;
     @Nullable
     private final String driverPlatform;
+    // The feature-label handles of the telemetry POC. The handles live on the entry. The list takes no part in equals or hashCode:
+    // two equal-value entries stay equal, and their handles are telemetry state only.
+    private final List<FeatureHandle> telemetryHandles = new CopyOnWriteArrayList<>();
 
     public DriverInformation(@Nullable final String driverName,
             @Nullable final String driverVersion,
@@ -48,6 +54,25 @@ public final class DriverInformation {
     @Nullable
     public String getDriverPlatform() {
         return driverPlatform;
+    }
+
+    /**
+     * Records one feature-label handle on this entry. The telemetry POC uses this list: the client metadata list is the only label
+     * store, and the sampler reads the handles of the entries through the locked visitor.
+     *
+     * @param handle the handle to record
+     */
+    public void addTelemetryHandle(final FeatureHandle handle) {
+        telemetryHandles.add(handle);
+    }
+
+    /**
+     * Gets the feature-label handles that this entry records.
+     *
+     * @return the recorded handles
+     */
+    public List<FeatureHandle> getTelemetryHandles() {
+        return telemetryHandles;
     }
 
     @Override

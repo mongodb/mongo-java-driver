@@ -69,7 +69,7 @@ class MongoDatabaseSpecification extends Specification {
     def 'should throw IllegalArgumentException if name is invalid'() {
         when:
         new MongoDatabaseImpl('a.b', codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]))
+                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]), null)
 
         then:
         thrown(IllegalArgumentException)
@@ -78,7 +78,7 @@ class MongoDatabaseSpecification extends Specification {
     def 'should throw IllegalArgumentException from getCollection if collectionName is invalid'() {
         given:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]))
+                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]), null)
 
         when:
         database.getCollection('')
@@ -90,7 +90,7 @@ class MongoDatabaseSpecification extends Specification {
     def 'should return the correct name from getName'() {
         given:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]))
+                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]), null)
 
         expect:
         database.getName() == name
@@ -103,14 +103,14 @@ class MongoDatabaseSpecification extends Specification {
 
         when:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, true, null,
-                readConcern, C_SHARP_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern, C_SHARP_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
                 .withCodecRegistry(newCodecRegistry)
 
         then:
         (database.getCodecRegistry().get(UUID) as UuidCodec).getUuidRepresentation() == C_SHARP_LEGACY
         expect database, isTheSameAs(new MongoDatabaseImpl(name, database.getCodecRegistry(), readPreference, writeConcern,
                 false, true, null,
-                readConcern, C_SHARP_LEGACY, null, TIMEOUT_SETTINGS, executor))
+                readConcern, C_SHARP_LEGACY, null, TIMEOUT_SETTINGS, executor, null))
     }
 
     def 'should behave correctly when using withReadPreference'() {
@@ -120,13 +120,13 @@ class MongoDatabaseSpecification extends Specification {
 
         when:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
                 .withReadPreference(newReadPreference)
 
         then:
         database.getReadPreference() == newReadPreference
         expect database, isTheSameAs(new MongoDatabaseImpl(name, codecRegistry, newReadPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor))
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null))
     }
 
     def 'should behave correctly when using withWriteConcern'() {
@@ -136,13 +136,13 @@ class MongoDatabaseSpecification extends Specification {
 
         when:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
                 .withWriteConcern(newWriteConcern)
 
         then:
         database.getWriteConcern() == newWriteConcern
         expect database, isTheSameAs(new MongoDatabaseImpl(name, codecRegistry, readPreference, newWriteConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor))
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null))
     }
 
     def 'should behave correctly when using withReadConcern'() {
@@ -152,20 +152,20 @@ class MongoDatabaseSpecification extends Specification {
 
         when:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
                 .withReadConcern(newReadConcern)
 
         then:
         database.getReadConcern() == newReadConcern
         expect database, isTheSameAs(new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                newReadConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor))
+                newReadConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null))
     }
 
     def 'should behave correctly when using withTimeout'() {
         given:
         def executor = new TestOperationExecutor([])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
 
         when:
         def newDatabase = database.withTimeout(10_000, TimeUnit.MILLISECONDS)
@@ -173,7 +173,7 @@ class MongoDatabaseSpecification extends Specification {
         then:
         newDatabase.getTimeout(TimeUnit.MILLISECONDS) == 10_000
         expect newDatabase, isTheSameAs(new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS.withTimeout(10_000, TimeUnit.MILLISECONDS), executor))
+                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS.withTimeout(10_000, TimeUnit.MILLISECONDS), executor, null))
 
         when:
         database.withTimeout(500, TimeUnit.NANOSECONDS)
@@ -187,7 +187,7 @@ class MongoDatabaseSpecification extends Specification {
         def command = new BsonDocument('command', new BsonInt32(1))
         def executor = new TestOperationExecutor([null, null, null, null])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def runCommandMethod = database.&runCommand
 
         when:
@@ -230,7 +230,7 @@ class MongoDatabaseSpecification extends Specification {
         given:
         def executor = new TestOperationExecutor([null])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def dropMethod = database.&drop
 
         when:
@@ -249,7 +249,7 @@ class MongoDatabaseSpecification extends Specification {
         given:
         def executor = new TestOperationExecutor([null, null, null])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def listCollectionsMethod = database.&listCollections
         def listCollectionNamesMethod = database.&listCollectionNames
 
@@ -285,7 +285,7 @@ class MongoDatabaseSpecification extends Specification {
         def collectionName = 'collectionName'
         def executor = new TestOperationExecutor([null, null])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def createCollectionMethod = database.&createCollection
 
         when:
@@ -336,7 +336,7 @@ class MongoDatabaseSpecification extends Specification {
         def writeConcern = WriteConcern.JOURNALED
         def executor = new TestOperationExecutor([null, null])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def createViewMethod = database.&createView
 
         when:
@@ -366,7 +366,7 @@ class MongoDatabaseSpecification extends Specification {
         def viewName = 'view1'
         def viewOn = 'col1'
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, Stub(OperationExecutor))
+                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, Stub(OperationExecutor), null)
 
         when:
         database.createView(viewName, viewOn, null)
@@ -386,7 +386,7 @@ class MongoDatabaseSpecification extends Specification {
         def executor = new TestOperationExecutor([])
         def namespace = new MongoNamespace(name, '_ignored')
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def watchMethod = database.&watch
 
         when:
@@ -421,7 +421,7 @@ class MongoDatabaseSpecification extends Specification {
         given:
         def executor = new TestOperationExecutor([])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
 
         when:
         database.watch((Class) null)
@@ -440,7 +440,7 @@ class MongoDatabaseSpecification extends Specification {
         given:
         def executor = new TestOperationExecutor([])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
         def aggregateMethod = database.&aggregate
 
         when:
@@ -475,7 +475,7 @@ class MongoDatabaseSpecification extends Specification {
         given:
         def executor = new TestOperationExecutor([])
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor)
+                readConcern,  JAVA_LEGACY, null, TIMEOUT_SETTINGS, executor, null)
 
         when:
         database.aggregate(null, [])
@@ -500,7 +500,7 @@ class MongoDatabaseSpecification extends Specification {
         given:
         def codecRegistry = fromProviders([new ValueCodecProvider(), new DocumentCodecProvider(), new BsonValueCodecProvider()])
         def database = new MongoDatabaseImpl('databaseName', codecRegistry, secondary(), WriteConcern.MAJORITY, true, true, null,
-                ReadConcern.MAJORITY, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]))
+                ReadConcern.MAJORITY, JAVA_LEGACY, null, TIMEOUT_SETTINGS, new TestOperationExecutor([]), null)
 
         when:
         def collection = database.getCollection('collectionName')
@@ -518,7 +518,7 @@ class MongoDatabaseSpecification extends Specification {
     def 'should validate the client session correctly'() {
         given:
         def database = new MongoDatabaseImpl(name, codecRegistry, readPreference, writeConcern, false, false, null,
-                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, Stub(OperationExecutor))
+                readConcern, JAVA_LEGACY, null, TIMEOUT_SETTINGS, Stub(OperationExecutor), null)
 
         when:
         database.createCollection(null, 'newColl')

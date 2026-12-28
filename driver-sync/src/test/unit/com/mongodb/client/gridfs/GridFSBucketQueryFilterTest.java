@@ -55,7 +55,7 @@ final class GridFSBucketQueryFilterTest {
     private final MongoCollection<GridFSFile> filesCollection = mock(MongoCollection.class);
     @SuppressWarnings("unchecked")
     private final MongoCollection<BsonDocument> chunksCollection = mock(MongoCollection.class);
-    private final GridFSBucket bucket = new GridFSBucketImpl("fs", 255, filesCollection, chunksCollection);
+    private final GridFSBucket bucket = new GridFSBucketImpl("fs", 255, filesCollection, chunksCollection, () -> { });
 
     private static Stream<BsonValue> ids() {
         return Stream.of(
