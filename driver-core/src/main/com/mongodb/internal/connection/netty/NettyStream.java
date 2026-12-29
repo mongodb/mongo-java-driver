@@ -543,7 +543,12 @@ final class NettyStream implements Stream {
                     } else if (socketAddressQueue.isEmpty()) {
                         handler.failed(new MongoSocketOpenException("Exception opening socket", stream.getAddress(), future.cause()));
                     } else {
-                        stream.initializeChannel(operationContext, handler, socketAddressQueue);
+                        try {
+                            stream.initializeChannel(operationContext, handler, socketAddressQueue);
+                        } catch (Throwable t) {
+                            // Netty only logs what a listener throws, so the handler would never be called
+                            handler.failed(t);
+                        }
                     }
                 }
             });
