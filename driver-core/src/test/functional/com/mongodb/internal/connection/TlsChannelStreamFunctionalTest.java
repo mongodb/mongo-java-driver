@@ -208,6 +208,41 @@ class TlsChannelStreamFunctionalTest {
         }
     }
 
+    @Test
+    void shouldEstablishConnectionAfterAnotherSocketWasClosedBeforeRegistration() throws IOException {
+        //given
+        int connectTimeoutMs = 2000;
+        try (SocketChannel closedBeforeRegistration = Mockito.spy(SocketChannel.open());
+             StreamFactoryFactory streamFactoryFactory = new TlsChannelStreamFactoryFactory(new DefaultInetAddressResolver());
+             MockedStatic<SocketChannel> socketChannelMockedStatic = Mockito.mockStatic(SocketChannel.class);
+             ServerSocket serverSocket = new ServerSocket(0, 1)) {
+            Mockito.doAnswer(invocation -> {
+                closedBeforeRegistration.close();
+                return false;
+            }).when(closedBeforeRegistration).connect(any());
+            socketChannelMockedStatic.when(SocketChannel::open).thenReturn(closedBeforeRegistration).thenCallRealMethod();
+
+            StreamFactory streamFactory = streamFactoryFactory.create(SocketSettings.builder()
+                    .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+                    .build(), SSL_SETTINGS);
+            ServerAddress serverAddress = new ServerAddress(serverSocket.getInetAddress(), serverSocket.getLocalPort());
+            @SuppressWarnings("unchecked")
+            AsyncCompletionHandler<Void> handler = Mockito.mock(AsyncCompletionHandler.class);
+            streamFactory.create(serverAddress).openAsync(createOperationContext(connectTimeoutMs), handler);
+
+            Stream stream = streamFactory.create(serverAddress);
+            try {
+                //when
+                stream.open(createOperationContext(connectTimeoutMs));
+
+                //then
+                assertFalse(stream.isClosed());
+            } finally {
+                stream.close();
+            }
+        }
+    }
+
     private static final class SingleResultSpyCaptor<T> implements Answer<T> {
         private volatile T result = null;
 

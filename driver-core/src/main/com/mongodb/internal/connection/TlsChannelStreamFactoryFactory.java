@@ -172,8 +172,9 @@ public class TlsChannelStreamFactoryFactory implements StreamFactoryFactory {
 
                             for (Iterator<SocketRegistration> iter = pendingRegistrations.iterator(); iter.hasNext();) {
                                 SocketRegistration pendingRegistration = iter.next();
-                                pendingRegistration.socketChannel.register(selector, SelectionKey.OP_CONNECT, pendingRegistration);
+                                // `register` throws if the channel is already closed, the registration must not block the others then
                                 iter.remove();
+                                pendingRegistration.socketChannel.register(selector, SelectionKey.OP_CONNECT, pendingRegistration);
                             }
                         } catch (Exception e) {
                             LOGGER.warn("Exception in selector loop", e);
