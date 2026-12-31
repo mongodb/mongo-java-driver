@@ -39,7 +39,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
@@ -121,8 +120,8 @@ public class SocketStream implements Stream {
             try {
                 SocketStreamHelper.initialize(operationContext, socket, inetSocketAddresses.next(), settings, sslSettings);
                 return socket;
-            } catch (SocketTimeoutException e) {
-                if (!inetSocketAddresses.hasNext()) {
+            } catch (IOException e) {
+                if (!inetSocketAddresses.hasNext() || translateInterruptedException(e, null).isPresent()) {
                     throw e;
                 }
             }
