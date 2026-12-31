@@ -302,6 +302,76 @@ class BulkWriteBatchSpecification extends Specification {
                                         new BulkWriteInsert(2, new BsonInt32(2))]
     }
 
+    def 'should not map the inserted id of a document that did not fit into the batch'() {
+        given:
+        def bulkWriteBatch = BulkWriteBatch.createBulkWriteBatch(namespace, connectionDescription, false,
+                WriteConcern.ACKNOWLEDGED, null, false,
+                [new InsertRequest(toBsonDocument('{_id: 0}')),
+                 new InsertRequest(toBsonDocument('{_id: 1}'))
+                ],
+                operationContext, null, null)
+        def payload = bulkWriteBatch.getPayload()
+        payload.setPosition(1)
+        payload.insertedIds.put(0, new BsonInt32(0))
+        payload.insertedIds.put(1, new BsonInt32(1))
+
+        when:
+        bulkWriteBatch.addResult(toBsonDocument('{"ok": 1, "n": 1}'))
+
+        then:
+        bulkWriteBatch.getResult().inserts == [new BulkWriteInsert(0, new BsonInt32(0))]
+    }
+
+    def 'should not map inserted ids that were not attempted after a write error when ordered'() {
+        given:
+        def bulkWriteBatch = BulkWriteBatch.createBulkWriteBatch(namespace, connectionDescription, true,
+                WriteConcern.ACKNOWLEDGED, null, false,
+                [new InsertRequest(toBsonDocument('{_id: 0}')),
+                 new InsertRequest(toBsonDocument('{_id: 1}')),
+                 new InsertRequest(toBsonDocument('{_id: 2}'))
+                ],
+                operationContext, null, null)
+        def payload = bulkWriteBatch.getPayload()
+        payload.setPosition(3)
+        (0..2).each { payload.insertedIds.put(it, new BsonInt32(it)) }
+
+        when:
+        bulkWriteBatch.addResult(toBsonDocument('''{"ok": 1, "n": 1,
+            "writeErrors": [{ "index" : 1, "code" : 11000, "errmsg": "duplicate key error"}] }'''))
+        bulkWriteBatch.getResult()
+
+        then:
+        def ex = thrown(MongoBulkWriteException)
+        ex.getWriteResult().inserts == [new BulkWriteInsert(0, new BsonInt32(0))]
+    }
+
+    def 'should not map inserted id with a write error when batch and request indexes differ'() {
+        given:
+        def bulkWriteBatch = BulkWriteBatch.createBulkWriteBatch(namespace, connectionDescription, false,
+                WriteConcern.ACKNOWLEDGED, null, false,
+                [new DeleteRequest(toBsonDocument('{_id: 9}')),
+                 new InsertRequest(toBsonDocument('{_id: 1}')),
+                 new InsertRequest(toBsonDocument('{_id: 2}'))
+                ],
+                operationContext, null, null)
+        bulkWriteBatch.getPayload().setPosition(1)
+        bulkWriteBatch.addResult(toBsonDocument('{"ok": 1, "n": 0}'))
+        bulkWriteBatch = bulkWriteBatch.getNextBatch()
+        def payload = bulkWriteBatch.getPayload()
+        payload.setPosition(2)
+        payload.insertedIds.put(1, new BsonInt32(1))
+        payload.insertedIds.put(2, new BsonInt32(2))
+
+        when:
+        bulkWriteBatch.addResult(toBsonDocument('''{"ok": 1, "n": 1,
+            "writeErrors": [{ "index" : 0, "code" : 11000, "errmsg": "duplicate key error"}] }'''))
+        bulkWriteBatch.getResult()
+
+        then:
+        def ex = thrown(MongoBulkWriteException)
+        ex.getWriteResult().inserts == [new BulkWriteInsert(2, new BsonInt32(2))]
+    }
+
     def 'should not retry when at least one write is not retryable'() {
         when:
         def bulkWriteBatch = BulkWriteBatch.createBulkWriteBatch(namespace, connectionDescription, false,

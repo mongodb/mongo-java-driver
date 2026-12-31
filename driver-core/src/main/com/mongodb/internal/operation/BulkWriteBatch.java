@@ -53,10 +53,12 @@ import org.bson.codecs.Decoder;
 import org.bson.codecs.configuration.CodecRegistry;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static com.mongodb.assertions.Assertions.assertNotNull;
 import static com.mongodb.internal.bulk.WriteRequest.Type.DELETE;
@@ -295,12 +297,18 @@ public final class BulkWriteBatch {
 
     private List<BulkWriteInsert> getInsertedItems(final BsonDocument result) {
         Set<Integer> writeErrors = getWriteErrors(result).stream().map(BulkWriteError::getIndex).collect(Collectors.toSet());
-        return payload.getInsertedIds().entrySet().stream()
-                .filter(entry -> !writeErrors.contains(entry.getKey()))
-                .map(entry -> new BulkWriteInsert(entry.getKey(), entry.getValue()))
+        // The server does not attempt the writes that follow the first error of an ordered batch.
+        int attemptedCount = ordered && !writeErrors.isEmpty() ? Collections.min(writeErrors) : payload.getPosition();
+        Map<Integer, BsonValue> insertedIds = payload.getInsertedIds();
+        // Both the write errors and the payload position are relative to this batch, whereas the inserted IDs are keyed by request index.
+        // The payload may also hold the ID of a document that did not fit into this batch.
+        return IntStream.range(0, attemptedCount)
+                .filter(batchIndex -> !writeErrors.contains(batchIndex))
+                .map(indexMap::map)
+                .filter(insertedIds::containsKey)
+                .mapToObj(index -> new BulkWriteInsert(index, insertedIds.get(index)))
                 .collect(Collectors.toList());
     }
-
 
     private List<BulkWriteUpsert> getUpsertedItems(final BsonDocument result) {
         BsonArray upsertedValue = result.getArray("upserted", new BsonArray());
