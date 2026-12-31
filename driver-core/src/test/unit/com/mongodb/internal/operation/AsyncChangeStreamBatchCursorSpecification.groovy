@@ -18,11 +18,17 @@ package com.mongodb.internal.operation
 
 import com.mongodb.MongoClientSettings
 import com.mongodb.MongoException
+import com.mongodb.MongoSocketOpenException
+import com.mongodb.MongoSocketReadException
+import com.mongodb.ServerAddress
 import com.mongodb.async.FutureResultCallback
+import com.mongodb.connection.ServerConnectionState
+import com.mongodb.connection.ServerDescription
 import com.mongodb.internal.IgnorableRequestContext
 import com.mongodb.internal.TimeoutContext
 import com.mongodb.internal.TimeoutSettings
 import com.mongodb.internal.async.SingleResultCallback
+import com.mongodb.internal.binding.AsyncConnectionSource
 import com.mongodb.internal.binding.AsyncReadBinding
 import com.mongodb.internal.connection.NoOpSessionContext
 import com.mongodb.internal.connection.OperationContext
@@ -112,6 +118,35 @@ class AsyncChangeStreamBatchCursorSpecification extends Specification {
 
         where:
         hasTimeoutMS << [true, false]
+    }
+
+    def 'should release the connection source when the resume attempt fails'() {
+        given:
+        def changeStreamOperation = Mock(ChangeStreamOperation)
+        def binding = Mock(AsyncReadBinding)
+        def source = Mock(AsyncConnectionSource)
+        source.getServerDescription() >> ServerDescription.builder().address(new ServerAddress())
+                .state(ServerConnectionState.CONNECTED).maxWireVersion(ServerVersionHelper.FOUR_DOT_FOUR_WIRE_VERSION).build()
+        def operationContext = getOperationContext()
+        operationContext.getTracingManager() >> TracingManager.NO_OP
+        AsyncCursor<RawBsonDocument> wrapped = Mock(AsyncCursor)
+        def cursor = new AsyncChangeStreamBatchCursor(changeStreamOperation,
+                wrapped, binding, operationContext, null,
+                ServerVersionHelper.FOUR_DOT_FOUR_WIRE_VERSION)
+        def resumeError = new MongoSocketOpenException('server still down', new ServerAddress())
+        def results = []
+
+        when:
+        cursor.next({ result, t -> results << t } as SingleResultCallback)
+
+        then:
+        1 * wrapped.next(_ as OperationContext, _) >> {
+            it[1].onResult(null, new MongoSocketReadException('connection lost', new ServerAddress()))
+        }
+        1 * binding.getReadConnectionSource(_, _) >> { it[1].onResult(source, null) }
+        1 * changeStreamOperation.executeAsync(_, _, _) >> { it[2].onResult(null, resumeError) }
+        1 * source.release()
+        results == [resumeError]
     }
 
     def 'should throw a MongoException when next/tryNext is called after the cursor is closed'() {
