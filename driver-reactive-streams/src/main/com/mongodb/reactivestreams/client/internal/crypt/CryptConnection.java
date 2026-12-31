@@ -50,6 +50,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 
 import static com.mongodb.assertions.Assertions.fail;
@@ -133,7 +134,9 @@ class CryptConnection implements AsyncConnection {
                         commandResultDecoder.decode(new BsonBinaryReader(decryptedResponse.getByteBuffer().asNIO()),
                                                     DecoderContext.builder().build())
                     )
-                    .subscribe(decryptedResult -> callback.onResult(decryptedResult, null), e -> callback.onResult(null, e));
+                    .map(Optional::of)
+                    .defaultIfEmpty(Optional.empty())
+                    .subscribe(decryptedResult -> callback.onResult(decryptedResult.orElse(null), null), e -> callback.onResult(null, e));
         } catch (Throwable t) {
             callback.onResult(null, t);
         }
