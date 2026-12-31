@@ -241,7 +241,11 @@ final class AsyncChangeStreamBatchCursor<T> implements AsyncAggregateResponseBat
                 // Consequently, the same AsyncConnectionSource remains pinned to the resulting AsyncCommandCursor.
                 changeStreamOperation.executeAsync(new AsyncSourceAwareReadBinding(source, binding), operationContext, (asyncBatchCursor, t1) -> {
                     if (t1 != null) {
-                        callback.onResult(null, t1);
+                        try {
+                            source.release();
+                        } finally {
+                            callback.onResult(null, t1);
+                        }
                     } else {
                         try {
                             setWrappedOrCloseIt(assertNotNull((AsyncChangeStreamBatchCursor<T>) asyncBatchCursor).getWrapped(),
