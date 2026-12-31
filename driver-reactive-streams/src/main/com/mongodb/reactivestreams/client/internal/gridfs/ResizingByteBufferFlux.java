@@ -73,8 +73,8 @@ class ResizingByteBufferFlux extends Flux<ByteBuffer> {
                     } else {
                         byte[] byteArray = new byte[remainder.remaining() + value.remaining()];
                         ByteBuffer newBuffer = ByteBuffer.wrap(byteArray);
-                        copyByteBuffer(remainder, newBuffer);
-                        copyByteBuffer(value, newBuffer);
+                        newBuffer.put(remainder.duplicate());
+                        newBuffer.put(value.duplicate());
                         ((Buffer) newBuffer).flip();
                         remainder = newBuffer;
                     }
@@ -107,16 +107,6 @@ class ResizingByteBufferFlux extends Flux<ByteBuffer> {
                 @Override
                 protected void hookOnError(@NonNull final Throwable throwable) {
                     sink.error(throwable);
-                }
-
-                private void copyByteBuffer(final ByteBuffer original, final ByteBuffer destination) {
-                    if (original.hasArray() && destination.hasArray()) {
-                        System.arraycopy(original.array(), original.position(), destination.array(), destination.position(),
-                                         original.remaining());
-                        ((Buffer) destination).position(destination.position() + original.remaining());
-                    } else {
-                        destination.put(original);
-                    }
                 }
             };
 

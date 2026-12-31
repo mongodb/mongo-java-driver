@@ -214,13 +214,7 @@ public final class GridFSUploadPublisherImpl implements GridFSUploadPublisher<Vo
                     Long index = indexAndBuffer.getT1();
                     ByteBuffer byteBuffer = indexAndBuffer.getT2();
                     byte[] byteArray = new byte[byteBuffer.remaining()];
-                    if (byteBuffer.hasArray()) {
-                        System.arraycopy(byteBuffer.array(), byteBuffer.position(), byteArray, 0, byteBuffer.remaining());
-                    } else {
-                        byteBuffer.mark();
-                        byteBuffer.get(byteArray);
-                        byteBuffer.reset();
-                    }
+                    byteBuffer.duplicate().get(byteArray);
                     Binary data = new Binary(byteArray);
 
                     Document chunkDocument = new Document("files_id", fileId)

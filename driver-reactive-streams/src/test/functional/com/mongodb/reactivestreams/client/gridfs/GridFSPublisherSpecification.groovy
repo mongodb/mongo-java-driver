@@ -28,6 +28,7 @@ import org.bson.BsonString
 import org.bson.Document
 import org.bson.UuidRepresentation
 import org.bson.codecs.UuidCodec
+import org.bson.types.Binary
 import org.bson.types.ObjectId
 import org.reactivestreams.Publisher
 import org.reactivestreams.Subscriber
@@ -223,6 +224,18 @@ class GridFSPublisherSpecification extends FunctionalSpecification {
         then:
         run(filesCollection.&countDocuments) == 0
         run(chunksCollection.&countDocuments) == 0
+    }
+
+    def 'should store the content of a sliced byteBuffer'() {
+        given:
+        def buffer = ByteBuffer.wrap('headerGridFS'.getBytes())
+        buffer.position('header'.length())
+
+        when:
+        def fileId = run(gridFSBucket.&uploadFromPublisher, 'myFile', createPublisher(buffer.slice()))
+
+        then:
+        run(chunksCollection.&find, eq('files_id', fileId)).get('data', Binary).getData() == 'GridFS'.getBytes()
     }
 
     def 'should throw a chunk not found error when there are no chunks'() {

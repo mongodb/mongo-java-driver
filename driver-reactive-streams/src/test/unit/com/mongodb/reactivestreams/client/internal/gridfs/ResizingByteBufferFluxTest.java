@@ -63,6 +63,18 @@ public class ResizingByteBufferFluxTest {
     }
 
     @Test
+    public void shouldRespectTheArrayOffsetOfSlicedByteBuffers() {
+        Flux<ByteBuffer> source = Flux.just("foo", "bar", "baz").map(value -> {
+            ByteBuffer buffer = ByteBuffer.wrap(("header" + value).getBytes());
+            ((Buffer) buffer).position("header".length());
+            return buffer.slice();
+        });
+
+        assertIterableEquals(asList("fooba", "rbaz"),
+                new ResizingByteBufferFlux(source, 5).map(BYTE_BUFFER_STRING_FUNCTION).toIterable());
+    }
+
+    @Test
     public void testAndVerifyResizingByteBufferPublisher() {
         List<Long> internalRequests = new ArrayList<>();
         Flux<ByteBuffer> internal = Flux.fromIterable(asList("fo", "ob", "ar", "foo", "bar", "ba", "z"))
